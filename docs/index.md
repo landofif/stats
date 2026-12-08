@@ -1,19 +1,25 @@
 # lastfm-stats docs
 
 ## What it does
-Shows Last.fm listening stats for one user (`LASTFM_USER` in `worker/wrangler.jsonc`) in three views:
-- **Recent**: now playing and the last 100 scrobbles, live from Last.fm.
+Shows listening stats for one person in three views (phone site, desktop app, and Needle's Stats page):
+- **Recent**: what's playing now (live from Spotify) and the last 100 stored plays.
 - **Top**: artists, tracks or albums for a period (7 days to all time, or a custom range).
 - **Trends**: scrobbles per day, week or month, plus a weekday x hour listening clock.
 
 ## Why a Worker with its own database
-Last.fm only offers top lists for fixed periods and is slow. The Worker copies every scrobble into D1 once and then answers any range from that copy. It also keeps the API key out of this public repo. The data it serves is already public on the Last.fm profile, so there is no login.
+The Worker copies every play into D1 once and then answers any range from that copy, and it keeps the Spotify login out of this public repo. Reading the stats needs no login.
+
+## Where the plays come from
+- Until 2026-12-01: Last.fm (`user.getRecentTracks`). Since 2026-12-01 Last.fm answers every read with `403 Pro Required` unless the API key's owner pays for Pro; scrobbling itself stays free. Those 22,883 rows stay as they are.
+- Since 2026-12-08: Spotify's recently-played list (`GET /me/player/recently-played?limit=50`), polled every 2 minutes by the cron. Spotify keeps only the last 50 plays (each ≥30 s), so a Worker outage longer than ~50 songs loses plays; fill such gaps with the importer below.
+- Gaps: `tools/import-spotify-history.js` turns Spotify's data export into SQL. It skips plays within 5 minutes of a stored play of the same track, so overlapping with the Worker's rows is safe.
 
 ## Key files
 - `worker/src/index.js` – routes, CORS, the scheduled sync.
 - `worker/src/sync.js` – the sync (see below).
 - `worker/src/stats.js` – SQL for top lists and trends.
-- `worker/src/lastfm.js` – Last.fm calls and mapping of its JSON.
+- `worker/src/spotify.js` – Spotify sign-in (PKCE), token refresh, recently played, now playing.
+- `tools/import-spotify-history.js` – gap import from Spotify's data export.
 - `worker/src/time.js` – local-time offset and bucket keys.
 - `worker/schema.sql` – tables `scrobbles` and `meta`.
 - `app.js`, `style.css`, `index.html` – phone site.
@@ -29,28 +35,27 @@ All `GET`, JSON, public. `from`/`to` are unix seconds (`from` inclusive, `to` ex
 
 | Route | Returns |
 |---|---|
-| `/summary` | `{count, backfillDone, lastSync, firstTs, playcount, registered}`; `playcount` is live from Last.fm, `null` if that call fails |
-| `/recent?limit=50` | `{nowPlaying, tracks:[{ts, artist, track, album, image}]}`, live from Last.fm |
+| `/summary` | `{count, backfillDone, lastSync, firstTs, playcount, registered, spotify}`; `playcount`/`registered` are always `null` now (they came from Last.fm); `spotify` says whether the Worker is signed in |
+| `/recent?limit=50` | `{nowPlaying, tracks:[{ts, artist, track, album, image}]}`: stored plays, plus `nowPlaying` live from Spotify (`null` when nothing plays or Spotify fails) |
+| `/spotify/login`, `/spotify/callback` | Spotify sign-in for the Worker (PKCE). The first account is pinned (`meta.spotify_user`); a different one is refused |
 | `/top?type=artists\|tracks\|albums&from=&to=&limit=50` | `{items:[{artist, track?, album?, plays, image}]}` |
 | `/trends?bucket=day\|week\|month&from=&to=` | `{plays, buckets:[{key, plays}], clock}`; `clock[weekday][hour]`, weekday 0 = Sunday |
 
 `/top` and `/trends` are cacheable for 60 s.
 
 ## How the sync works
-A cron trigger runs `sync()` every minute, with at most 4 Last.fm pages (800 scrobbles) per run.
-1. **New scrobbles**: everything from the newest stored scrobble up to now. If that is more than one page, the oldest page is stored first, so a run that stops early leaves no hole.
-2. **History**: until `backfill_done`, it walks back from the oldest stored scrobble.
+The cron (`*/2 * * * *`) calls `sync()`: one recently-played request, and only plays newer than the newest stored row go in. Older rows came from Last.fm with start times, and Spotify logs a play about when it ends, so the same play would get a different timestamp.
 
-`meta` holds `count`, `backfill_done` and `last_sync`. The count is kept there because `COUNT(*)` would read every row on each app start.
+Each row stores the first artist (like Spotify's own Last.fm scrobbler), the album, and the ~300 px cover. `ts` is Spotify's `played_at`.
 
-Each row stores `image`, the cover URL Last.fm sent with that scrobble (`''` when it has none). `/top` returns the cover played most in the period: an artist shows their most played album's cover, because Last.fm's API has no artist photos. A new column means clearing and re-importing: drop `scrobbles`, empty `meta`, run `schema.sql` again, and the sync refills it in about half an hour.
+`meta` holds `count`, `backfill_done` (always 1 now), `last_sync`, and the Spotify login: `spotify_refresh`, `spotify_access`, `spotify_expires`, `spotify_user`. The refresh token expires 6 months after sign-in; the Worker then stops syncing and `/summary` shows `spotify: false`. Sign in again at `/spotify/login`.
 
-Each row also stores `lt`, the scrobble time shifted to wall-clock time in `TZ_NAME`. SQLite has no time zones, so day buckets and the listening clock use `lt`; range filters use the real `ts`.
+Each row also stores `lt`, the play time shifted to wall-clock time in `TZ_NAME`. SQLite has no time zones, so day buckets and the listening clock use `lt`; range filters use the real `ts`.
 
 ## Setup / deploy
 1. `npm install`. In a shell without nvm there is no `npx`; use `./node_modules/.bin/wrangler`.
 2. Database (once): `wrangler d1 create lastfm-stats`, put the id in `worker/wrangler.jsonc`, then `wrangler d1 execute lastfm-stats --remote --file worker/schema.sql --config worker/wrangler.jsonc`.
-3. `wrangler secret put LASTFM_API_KEY --config worker/wrangler.jsonc`, then `npm run deploy`.
+3. Spotify: in luna's Spotify developer app (the one Needle uses) add the redirect URI `https://lastfm-stats.kzn-intranet.workers.dev/spotify/callback`. Then `wrangler secret put SPOTIFY_CLIENT_ID --config worker/wrangler.jsonc`, `npm run deploy`, and open `/spotify/login` on the Worker once.
 4. Phone site: push to GitHub with Pages on (branch `main`, root). Open it in Safari, Share → Add to Home Screen.
 5. Desktop app: `cmake -S desktop -B desktop/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$HOME/.local`, then `cmake --build desktop/build` and `cmake --install desktop/build`. This installs `~/.local/bin/lastfm-stats`, a launcher entry and the icon.
 
@@ -59,13 +64,14 @@ Live: Worker https://lastfm-stats.kzn-intranet.workers.dev, site https://landofi
 Local preview of the site: the `stats-site` entry in `~/.claude/launch.json`.
 
 ## Gotchas
-- Last.fm doesn't say whether `from`/`to` are inclusive. The sync asks for one second more on each side and relies on `INSERT OR IGNORE`, so either way works (tested both).
-- Cloudflare free plan limits shape the sync: 10 ms CPU and 50 D1 queries per run (hence 4 pages and one JSON-parameter insert per page), and 100,000 D1 row writes per day. A history larger than that pauses when the limit is hit and continues the next day; nothing is lost.
+- SQLite needs `WHERE true` in `INSERT … SELECT … ON CONFLICT` (see `setMeta`), or it reads ON CONFLICT as a join clause.
+- Cloudflare free plan limits shape the sync: 10 ms CPU and 50 D1 queries per run (hence one JSON-parameter insert per run), and 100,000 D1 row writes per day. A history larger than that pauses when the limit is hit and continues the next day; nothing is lost.
 - D1 also bills rows read: an all-time top list reads the whole table. The apps cache answers for a minute to keep that down.
 - Changing `TZ_NAME` does not rewrite `lt` for rows already stored.
-- The playing track appears in every Last.fm page and has no date; it is never stored.
+- Spotify's recently-played only lists plays of 30 s or more, and only the last 50.
+- Old Last.fm rows and new Spotify rows of the same album can carry different cover URLs; top lists pick the most played one.
 - Qt logs to the journal when not started from a terminal. To see QML warnings: `QT_FORCE_STDERR_LOGGING=1 lastfm-stats`.
 - Track and artist names are untrusted text: the site builds DOM nodes (no `innerHTML`), and QML `Text` showing them sets `textFormat: Text.PlainText`.
 
 ## Tests
-`npm test`: `time.test.js`, `sync.test.js`, `stats.test.js` (unit, on a fake Last.fm and SQLite) and `worker.test.js` (integration: the real handlers, scheduled sync, then every route). The two apps have no automated tests.
+`npm test`: `time.test.js`, `sync.test.js`, `spotify.test.js`, `stats.test.js`, `import.test.js` (unit, on a fake Spotify and SQLite) and `worker.test.js` (integration: the real handlers, sign-in, scheduled sync, then every route). The apps have no automated tests.

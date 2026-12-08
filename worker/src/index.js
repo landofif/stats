@@ -1,6 +1,7 @@
-// Routes, CORS and the scheduled sync. Read-only and public: the data is on the Last.fm profile anyway.
+// Routes, CORS and the scheduled sync. The stats are public (read-only); the only other
+// routes are the Spotify sign-in, which only an account allowed in luna's Spotify app can finish.
 import { sync } from './sync.js';
-import { recentPage, userInfo, mapTracks } from './lastfm.js';
+import { loginUrl, finishLogin, currentlyPlaying, signedIn, CALLBACK_PATH } from './spotify.js';
 import { top, trends, status, TOP_TYPES, BUCKETS } from './stats.js';
 
 const json = (data, status = 200, maxAge = 0) => new Response(JSON.stringify(data), {
@@ -12,6 +13,8 @@ const json = (data, status = 200, maxAge = 0) => new Response(JSON.stringify(dat
   },
 });
 
+const text = (body, status = 200) => new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+
 const int = (value, fallback) => (/^\d+$/.test(value ?? '') ? Number(value) : fallback);
 
 async function route(url, env) {
@@ -21,15 +24,24 @@ async function route(url, env) {
   const to = int(q.get('to'), now + 1);
 
   switch (url.pathname) {
-    case '/summary': {
-      // Playcount is live so the apps can show how far the import is; it may fail on its own.
-      const info = env.LASTFM_API_KEY ? await userInfo(env).catch(() => null) : null;
-      return json({ ...(await status(env.DB)), playcount: info?.playcount ?? null, registered: info?.registered ?? null });
-    }
+    case '/summary':
+      // playcount/registered came from Last.fm, which needs Pro since 2026-12-01; kept as null for the apps.
+      return json({ ...(await status(env.DB)), playcount: null, registered: null, spotify: await signedIn(env) });
     case '/recent': {
-      if (!env.LASTFM_API_KEY) return json({ error: 'LASTFM_API_KEY is not set' }, 503);
+      // Stored plays, plus what is playing right now (null if Spotify can't say).
       const limit = Math.min(int(q.get('limit'), 50), 200);
-      return json(mapTracks(await recentPage(env, { limit })));
+      const { results } = await env.DB.prepare(
+        'SELECT ts, artist, track, album, image FROM scrobbles ORDER BY ts DESC LIMIT ?',
+      ).bind(limit).all();
+      const nowPlaying = await currentlyPlaying(env).catch(() => null);
+      return json({ nowPlaying, tracks: results });
+    }
+    case '/spotify/login':
+      return Response.redirect(await loginUrl(env, url.origin), 302);
+    case CALLBACK_PATH: {
+      if (q.get('error')) return text(`Spotify said: ${q.get('error')}`, 400);
+      await finishLogin(env, url.origin, q.get('code'), q.get('state'));
+      return text('Signed in. The Worker now copies your Spotify plays every few minutes; you can close this tab.');
     }
     case '/top': {
       const type = q.get('type') ?? 'artists';
@@ -58,6 +70,6 @@ export default {
   },
 
   async scheduled(event, env) {
-    if (env.LASTFM_API_KEY) await sync(env);
+    if (env.SPOTIFY_CLIENT_ID && await signedIn(env)) await sync(env);
   },
 };

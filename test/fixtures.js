@@ -1,4 +1,4 @@
-// Test doubles: D1 on Node's built-in SQLite, and a made-up Last.fm history.
+// Test doubles: D1 on Node's built-in SQLite, and a made-up Spotify.
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 
@@ -24,35 +24,39 @@ export const scrobble = (ts, artist = 'Artist', track = `Track ${ts}`, album = '
 export const history = (count, end, step = 200) =>
   Array.from({ length: count }, (_, i) => scrobble(end - i * step));
 
-const raw = (s, playing = false) => ({
-  artist: { '#text': s.artist },
-  name: s.track,
-  album: { '#text': s.album },
-  image: [{ size: 'large', '#text': s.image ?? IMG }],
-  ...(playing ? { '@attr': { nowplaying: 'true' } } : { date: { uts: String(s.ts) } }),
+// A Spotify recently-played item for a scrobble-like row. The 300 px cover is `image`.
+export const toPlay = (s) => ({
+  played_at: new Date(s.ts * 1000).toISOString(),
+  track: {
+    type: 'track',
+    name: s.track,
+    artists: [{ name: s.artist }, { name: 'Featured' }],
+    album: { name: s.album, images: [{ url: 'https://img.example/640.jpg', width: 640 }, { url: s.image ?? IMG, width: 300 }, { url: 'https://img.example/64.jpg', width: 64 }] },
+  },
 });
 
-// Answers like user.getRecentTracks. `inclusive: false` treats from/to as exclusive,
-// since Last.fm doesn't document which it is.
-export function fakeLastfm(scrobbles, { inclusive = true, nowPlaying = null } = {}) {
-  const api = { scrobbles, calls: [], failOnCall: 0 };
-  api.recent = (params = {}) => {
-    api.calls.push(params);
-    if (api.calls.length === api.failOnCall) throw new Error('last.fm 500: Operation failed');
-    const limit = Number(params.limit ?? 200);
-    const page = Number(params.page ?? 1);
-    const from = params.from == null ? -Infinity : Number(params.from);
-    const to = params.to == null ? Infinity : Number(params.to);
-    const hits = api.scrobbles
-      .filter((s) => (inclusive ? s.ts >= from && s.ts <= to : s.ts > from && s.ts < to))
-      .sort((a, b) => b.ts - a.ts);
-    const track = hits.slice((page - 1) * limit, page * limit).map((s) => raw(s));
-    if (nowPlaying) track.unshift(raw(nowPlaying, true));
-    return {
-      track: track.length === 1 ? track[0] : track,
-      '@attr': { totalPages: String(Math.ceil(hits.length / limit)), total: String(hits.length) },
-    };
+// Spotify's accounts and Web API behind fetch(). `plays` are scrobble-like rows; only the
+// newest 50 are visible, like the real recently-played list.
+export function fakeSpotify({ plays = [], playing = null, user = 'luna' } = {}) {
+  const api = { plays, playing, user, calls: [], tokenCalls: [], tokenError: null, rotate: false };
+  api.fetch = async (input, init = {}) => {
+    const url = new URL(input);
+    if (url.host === 'accounts.spotify.com' && url.pathname === '/api/token') {
+      api.tokenCalls.push(Object.fromEntries(new URLSearchParams(init.body)));
+      if (api.tokenError) return Response.json({ error: api.tokenError }, { status: 400 });
+      const n = api.tokenCalls.length;
+      return Response.json({ access_token: `access-${n}`, expires_in: 3600, ...(api.rotate || n === 1 ? { refresh_token: `refresh-${n}` } : {}) });
+    }
+    api.calls.push({ path: url.pathname + url.search, auth: init.headers?.authorization });
+    if (url.pathname === '/v1/me') return Response.json({ id: api.user });
+    if (url.pathname === '/v1/me/player/recently-played') {
+      const items = [...api.plays].sort((a, b) => b.ts - a.ts).slice(0, 50).map(toPlay);
+      return Response.json({ items });
+    }
+    if (url.pathname === '/v1/me/player/currently-playing') {
+      return api.playing ? Response.json({ is_playing: true, item: toPlay(api.playing).track }) : new Response(null, { status: 204 });
+    }
+    return Response.json({ error: { message: 'not found' } }, { status: 404 });
   };
-  api.fetchPage = async (env, params) => api.recent(params);
   return api;
 }

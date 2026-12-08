@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sync } from '../worker/src/sync.js';
 import { top, trends, status } from '../worker/src/stats.js';
-import { fakeD1, fakeLastfm, scrobble, IMG } from './fixtures.js';
+import { fakeD1, toPlay, scrobble, IMG } from './fixtures.js';
 
 const TZ = 'Europe/Zurich';
 const at = (iso) => Date.parse(iso) / 1000;
@@ -10,8 +10,7 @@ const NOW = at('2026-07-10T12:00:00Z');
 
 async function dbWith(scrobbles) {
   const env = { DB: fakeD1(), TZ_NAME: TZ };
-  const api = fakeLastfm(scrobbles);
-  for (let i = 0; i < 5; i++) await sync(env, { fetchPage: api.fetchPage, now: NOW });
+  await sync(env, { fetchRecent: async () => scrobbles.map(toPlay), now: NOW });
   return env.DB;
 }
 

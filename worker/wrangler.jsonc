@@ -4,15 +4,17 @@
   "main": "src/index.js",
   "compatibility_date": "2026-10-01",
   "observability": { "enabled": true },
-  "triggers": { "crons": ["* * * * *"] },
+  // Spotify keeps only the last 50 plays, so this must run well within 50 songs.
+  "triggers": { "crons": ["*/2 * * * *"] },
   "vars": {
-    "LASTFM_USER": "landofif",
     // Local time for day/hour stats. Changing it only affects scrobbles imported afterwards.
     "TZ_NAME": "Europe/Zurich"
   },
   "d1_databases": [
     { "binding": "DB", "database_name": "lastfm-stats", "database_id": "a9d4becf-c056-4c1d-9adf-312df258106f" }
   ]
-  // Secret (set with `wrangler secret put LASTFM_API_KEY --config worker/wrangler.jsonc`):
-  //   LASTFM_API_KEY
+  // Secret (set with `wrangler secret put SPOTIFY_CLIENT_ID --config worker/wrangler.jsonc`):
+  //   SPOTIFY_CLIENT_ID  the Client ID of luna's Spotify app (the one Needle uses); its redirect
+  //                      URIs must include https://lastfm-stats.kzn-intranet.workers.dev/spotify/callback.
+  // Spotify tokens are kept in D1 (`meta`), never in the repo. Sign in at /spotify/login.
 }
