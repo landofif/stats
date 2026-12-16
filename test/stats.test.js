@@ -86,11 +86,34 @@ test('trends count plays per day and fill quiet days with zero', async () => {
 test('all-time trends start at the first scrobble', async () => {
   const db = await dbWith(LISTENS);
   const res = await trends(db, { from: 0, to: NOW, bucket: 'month', tz: TZ, now: NOW });
-  assert.deepEqual(res.buckets, [
-    { key: '2026-05', plays: 1 }, { key: '2026-06', plays: 0 }, { key: '2026-07', plays: 5 },
-  ]);
+  assert.deepEqual(res.buckets.map((b) => [b.key, b.plays]), [['2026-05', 1], ['2026-06', 0], ['2026-07', 5]]);
   const weeks = await trends(db, { from: at('2026-06-29T00:00:00Z'), to: NOW, bucket: 'week', tz: TZ, now: NOW });
-  assert.deepEqual(weeks.buckets, [{ key: '2026-06-29', plays: 5 }, { key: '2026-07-06', plays: 0 }]);
+  assert.deepEqual(weeks.buckets.map((b) => [b.key, b.plays]), [['2026-06-29', 5], ['2026-07-06', 0]]);
+});
+
+test('trends count different and first-heard artists and songs', async () => {
+  const db = await dbWith([...LISTENS, scrobble(at('2026-07-06T10:00:00Z'), 'Gamma', 'Old one', 'Earlier')]);
+  const res = await trends(db, { from: 0, to: NOW, bucket: 'month', tz: TZ, now: NOW });
+  assert.deepEqual(res.buckets, [
+    { key: '2026-05', plays: 1, artists: 1, songs: 1, newArtists: 1, newSongs: 1 },
+    { key: '2026-06', plays: 0, artists: 0, songs: 0, newArtists: 0, newSongs: 0 },
+    // Gamma came back in July, but was first heard in May.
+    { key: '2026-07', plays: 6, artists: 3, songs: 4, newArtists: 2, newSongs: 3 },
+  ]);
+  assert.deepEqual([res.artists, res.songs, res.newArtists, res.newSongs], [3, 4, 3, 4]);
+  assert.equal(res.start, at('2026-05-01T10:00:00Z'));
+
+  const july = await trends(db, { from: at('2026-07-01T00:00:00Z'), to: NOW, bucket: 'day', tz: TZ, now: NOW });
+  assert.deepEqual([july.artists, july.songs, july.newArtists, july.newSongs], [3, 4, 2, 3]);
+  assert.deepEqual(july.buckets.slice(0, 4).map((b) => b.newArtists), [1, 0, 0, 1]);
+});
+
+test('top lists can keep only what was first heard in the period', async () => {
+  const db = await dbWith([...LISTENS, scrobble(at('2026-07-06T10:00:00Z'), 'Gamma', 'New one', 'Later')]);
+  const july = { from: at('2026-07-01T00:00:00Z'), to: NOW, limit: 10, onlyNew: true };
+  assert.deepEqual((await top(db, { type: 'artists', ...july })).map((a) => a.artist), ['Alpha', 'Beta']);
+  assert.deepEqual((await top(db, { type: 'tracks', ...july })).map((t) => t.track), ['Song C', 'Song A', 'New one', 'Song B']);
+  assert.deepEqual((await top(db, { type: 'albums', ...july })).map((a) => a.album), ['First', 'Later']);
 });
 
 test('the listening clock uses local time across daylight saving', async () => {
@@ -106,6 +129,7 @@ test('an empty period gives no buckets', async () => {
   const res = await trends(db, { from: at('2026-01-01T00:00:00Z'), to: at('2026-02-01T00:00:00Z'), bucket: 'day', tz: TZ, now: NOW });
   assert.deepEqual(res.buckets, []);
   assert.equal(res.plays, 0);
+  assert.equal(res.newArtists, 0);
 });
 
 test('status reports the import state', async () => {
