@@ -26,9 +26,9 @@ The Worker copies every play into D1 once and then answers any range from that c
 - `desktop/qml/*.qml`, `desktop/main.cpp` – desktop app.
 
 ## Look
-Tinted dark surfaces with pink as the main accent and baby blue as the second (light variants follow the system). Square corners everywhere (no rounding, by request), one loud gradient card for now playing, a hero card for number one in Top. Charts: bars are pink, the listening clock is blue. Motion is short on purpose: 200 ms fades and an 8 px rise, nothing travels across the screen.
-- Colours live in `style.css` (`:root`) and `desktop/qml/Theme.qml`: change both together.
-- Font is Rubik (Google Fonts on the site, the installed font on the desktop). Desktop sidebar icons are ligatures of the installed Material Symbols Rounded font.
+The phone site follows Needle's look (2026-12-17): Gruvbox Material Dark Hard from luna's desktop, amber as the one accent (now playing, the picked chip and tab, number one in Top), needle's amber dot after the title, Fira Sans, slightly rounded corners (10 px panels, 6 px chips and rows, never a pill), flat surfaces with no gradients or shadows. Dark only, like Needle. Charts: bars and the listening clock are amber. Motion is short on purpose: 200 ms fades and an 8 px rise, nothing travels across the screen. Load errors show "Try again".
+- Site colours live in `style.css` (`:root`) and mirror Needle's `qml/Theme.qml`. The desktop app here (`desktop/qml/Theme.qml`) still has the older pink and blue look.
+- Font is Fira Sans (Google Fonts) on the site; the desktop app still uses Rubik. Desktop sidebar icons are ligatures of the installed Material Symbols Rounded font.
 
 ## Worker API
 All `GET`, JSON, public. `from`/`to` are unix seconds (`from` inclusive, `to` exclusive, default: everything up to now).
