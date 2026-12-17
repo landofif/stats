@@ -11,15 +11,17 @@ export const TOP_TYPES = Object.keys(TOP);
 // `image` is the cover played most in the period, so an artist gets their most played
 // album's. Plays without a cover don't count. The play count is zero-padded in front of
 // the URL so MAX() picks by count; SUBSTR cuts it off again.
-export async function top(db, { type, from, to, limit }) {
+// `onlyNew` keeps only what was first played in the period (nothing before `from`).
+export async function top(db, { type, from, to, limit, onlyNew = false }) {
   const { cols, where } = TOP[type];
+  const fresh = onlyNew ? `AND (${cols}) NOT IN (SELECT ${cols} FROM scrobbles WHERE ts < ?)` : '';
   const { results } = await db.prepare(
     `SELECT ${cols}, SUM(n) AS plays,
             COALESCE(SUBSTR(MAX(CASE WHEN image != '' THEN printf('%08d', n) || image END), 9), '') AS image
      FROM (SELECT ${cols}, image, COUNT(*) AS n, MAX(ts) AS last FROM scrobbles
-           WHERE ts >= ? AND ts < ? ${where} GROUP BY ${cols}, image)
+           WHERE ts >= ? AND ts < ? ${where} ${fresh} GROUP BY ${cols}, image)
      GROUP BY ${cols} ORDER BY plays DESC, MAX(last) DESC LIMIT ?`,
-  ).bind(from, to, limit).all();
+  ).bind(from, to, ...(onlyNew ? [from] : []), limit).all();
   return results;
 }
 
@@ -31,15 +33,40 @@ const BUCKET = {
 };
 export const BUCKETS = Object.keys(BUCKET);
 
-// Plays per bucket plus a weekday x hour grid (clock[0] is Sunday), from one table scan.
+// A song is its artist and title; char(31) can't appear in either.
+const SONG = "artist || char(31) || track";
+
+// Plays per bucket plus a weekday x hour grid (clock[0] is Sunday). Each bucket and the
+// whole period also count different artists and songs, and the artists and songs first
+// heard there (`newArtists`, `newSongs`). `start` is the first play of all, since "new"
+// can only count from there.
 export async function trends(db, { from, to, bucket, tz, now }) {
-  const { results } = await db.prepare(
-    `SELECT ${BUCKET[bucket]} AS bucket,
-            CAST(strftime('%w', lt, 'unixepoch') AS INTEGER) AS dow,
-            CAST(strftime('%H', lt, 'unixepoch') AS INTEGER) AS hour,
-            COUNT(*) AS plays
-     FROM scrobbles WHERE ts >= ? AND ts < ? GROUP BY 1, 2, 3 ORDER BY 1`,
+  const key = BUCKET[bucket];
+  const firstOf = (cols) => db.prepare(
+    `SELECT ${key} AS bucket, COUNT(*) AS n
+     FROM (SELECT MIN(ts) AS ts, MIN(lt) AS lt FROM scrobbles GROUP BY ${cols})
+     WHERE ts >= ? AND ts < ? GROUP BY 1`,
   ).bind(from, to).all();
+  const [{ results }, { results: kinds }, total, { results: newArtists }, { results: newSongs }] = await Promise.all([
+    db.prepare(
+      `SELECT ${key} AS bucket,
+              CAST(strftime('%w', lt, 'unixepoch') AS INTEGER) AS dow,
+              CAST(strftime('%H', lt, 'unixepoch') AS INTEGER) AS hour,
+              COUNT(*) AS plays
+       FROM scrobbles WHERE ts >= ? AND ts < ? GROUP BY 1, 2, 3 ORDER BY 1`,
+    ).bind(from, to).all(),
+    db.prepare(
+      `SELECT ${key} AS bucket, COUNT(DISTINCT artist) AS artists, COUNT(DISTINCT ${SONG}) AS songs
+       FROM scrobbles WHERE ts >= ? AND ts < ? GROUP BY 1`,
+    ).bind(from, to).all(),
+    db.prepare(
+      `SELECT COUNT(DISTINCT artist) AS artists, COUNT(DISTINCT ${SONG}) AS songs,
+              (SELECT MIN(ts) FROM scrobbles) AS start
+       FROM scrobbles WHERE ts >= ? AND ts < ?`,
+    ).bind(from, to).first(),
+    firstOf('artist'),
+    firstOf('artist, track'),
+  ]);
 
   const counts = new Map();
   const clock = Array.from({ length: 7 }, () => Array(24).fill(0));
@@ -49,13 +76,37 @@ export async function trends(db, { from, to, bucket, tz, now }) {
     clock[r.dow][r.hour] += r.plays;
     plays += r.plays;
   }
-  if (!plays) return { plays, buckets: [], clock };
+  const empty = { artists: 0, songs: 0, newArtists: 0, newSongs: 0 };
+  if (!plays) return { plays, ...empty, start: total?.start ?? null, buckets: [], clock };
+
+  const extra = new Map();
+  const add = (rows, field) => {
+    for (const r of rows) {
+      const e = extra.get(r.bucket) ?? { ...empty };
+      e[field] = r[field] ?? r.n;
+      extra.set(r.bucket, e);
+    }
+  };
+  for (const r of kinds) extra.set(r.bucket, { ...empty, artists: r.artists, songs: r.songs });
+  add(newArtists, 'newArtists');
+  add(newSongs, 'newSongs');
+  const sum = (rows) => rows.reduce((n, r) => n + r.n, 0);
 
   // "All time" (from 0) starts at the first scrobble, not in 1970.
   const first = from > 0 ? bucketKey(from, bucket, tz) : results[0].bucket;
   const last = bucketKey(Math.min(to - 1, now), bucket, tz);
-  const buckets = bucketRange(first, last, bucket).map((key) => ({ key, plays: counts.get(key) ?? 0 }));
-  return { plays, buckets, clock };
+  const buckets = bucketRange(first, last, bucket)
+    .map((key) => ({ key, plays: counts.get(key) ?? 0, ...(extra.get(key) ?? empty) }));
+  return {
+    plays,
+    artists: total.artists,
+    songs: total.songs,
+    newArtists: sum(newArtists),
+    newSongs: sum(newSongs),
+    start: total.start,
+    buckets,
+    clock,
+  };
 }
 
 export async function status(db) {

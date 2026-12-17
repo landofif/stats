@@ -47,7 +47,8 @@ async function route(url, env) {
       const type = q.get('type') ?? 'artists';
       if (!TOP_TYPES.includes(type)) return json({ error: 'unknown type' }, 400);
       const limit = Math.min(int(q.get('limit'), 50), 200);
-      return json({ items: await top(env.DB, { type, from, to, limit }) }, 200, 60);
+      const onlyNew = q.get('new') === '1';
+      return json({ items: await top(env.DB, { type, from, to, limit, onlyNew }) }, 200, 60);
     }
     case '/trends': {
       const bucket = q.get('bucket') ?? 'day';
