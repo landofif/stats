@@ -1,8 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Needle's look: three cream bars and needle's amber dot on the dark surface. -->
+  <!-- Needle's logo: a cream "n" and the amber dot on the app's dark surface (full bleed; iOS rounds it). -->
   <rect width="512" height="512" fill="#282828"/>
-  <g stroke="#ddc7a1" stroke-width="64" stroke-linecap="round">
-    <path d="M136 370V270M232 370V142M328 370V214"/>
-  </g>
-  <circle cx="410" cy="352" r="36" fill="#d8a657"/>
+  <path d="M146 150 V362 M146 248 A82 82 0 0 1 310 248 V362" fill="none" stroke="#ddc7a1" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="380" cy="350" r="36" fill="#d8a657"/>
 </svg>
