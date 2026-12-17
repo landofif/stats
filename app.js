@@ -53,7 +53,10 @@ async function load(path, draw, live = false) {
     if (hit) $('#content').classList.remove('enter');
     draw(data);
   } catch (err) {
-    if (id === drawId && !hit) $('#content').replaceChildren(h('p', { class: 'hint' }, `Could not load: ${err.message}`));
+    if (id === drawId && !hit) {
+      $('#content').replaceChildren(h('p', { class: 'hint error' }, `Could not load: ${err.message}`),
+        h('button', { class: 'retry', onclick: () => load(path, draw, live) }, 'Try again'));
+    }
   }
 }
 
@@ -210,7 +213,7 @@ function showTrends() {
       grid.append(h('div', { class: 'day' }, DAYS[dow]), ...clock[dow].map((n, hour) => h('button', {
         ...cell(`${DAYS[dow]} ${String(hour).padStart(2, '0')}:00`, num(n)),
         // One hue, light to dark; empty hours keep the neutral cell colour.
-        style: n ? `background: color-mix(in oklab, var(--blue) ${Math.round(15 + 85 * (n / clockMax))}%, var(--surface-2))` : null,
+        style: n ? `background: color-mix(in oklab, var(--accent) ${Math.round(15 + 85 * (n / clockMax))}%, var(--surface-2))` : null,
       })));
     }
     grid.append(h('div', {}), ...['00', '06', '12', '18'].map((t) => h('div', { class: 'hour' }, t)));
