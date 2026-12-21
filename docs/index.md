@@ -26,8 +26,8 @@ The Worker copies every play into D1 once and then answers any range from that c
 - `desktop/qml/*.qml`, `desktop/main.cpp` – desktop app.
 
 ## Look
-The phone site follows Needle's look (2026-12-17): Gruvbox Material Dark Hard from luna's desktop, amber as the one accent (now playing, the picked chip and tab, number one in Top), needle's amber dot after the title, Fira Sans, slightly rounded corners (10 px panels, 6 px chips and rows, never a pill), flat surfaces with no gradients or shadows. Dark only, like Needle. Charts: bars and the listening clock are amber. Motion is short on purpose: 200 ms fades and an 8 px rise, nothing travels across the screen. Load errors show "Try again".
-- Site colours live in `style.css` (`:root`) and mirror Needle's `qml/Theme.qml`. The desktop app here (`desktop/qml/Theme.qml`) still has the older pink and blue look.
+The phone site follows the cover of Deathbrain's "a slice of life" (2026-12-21): a sky gradient from blue through haze to a pink-cream glow, frosted white cards with a white hairline, a deep sky blue as the one accent (now playing, the picked chip and tab, number one in Top), a thin gold like the cover's orbit (the dot after the title, the ring around the now-playing cover, which is round like the moon), an italic serif title over the system sans, faint petals behind the page. Rounder corners (18 px panels, 12 px chips). In dark mode the same field after sunset: deep blue to violet. Charts: bars and the listening clock use the accent. Motion: 300 ms fades and an 8 px rise. Load errors show "Try again".
+- Site colours live in `style.css` (`:root`, plus a dark-mode block). They no longer mirror Needle's `qml/Theme.qml` (Needle's own restyle is still to do). The desktop app here (`desktop/qml/Theme.qml`) still has the older pink and blue look.
 - Font is Fira Sans (Google Fonts) on the site; the desktop app still uses Rubik. Desktop sidebar icons are ligatures of the installed Material Symbols Rounded font.
 
 ## Worker API
