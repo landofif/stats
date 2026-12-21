@@ -2,3 +2,6 @@ node_modules/
 .wrangler/
 .dev.vars
 desktop/build/
+iphone-widget/*
+!iphone-widget/widget.js
+!iphone-widget/widget.json
