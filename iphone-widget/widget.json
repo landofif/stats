@@ -1,1 +1,35 @@
-{"skill": "e448275f.2c8b6ae2", "harness": "1.1", "name": "Now Playing", "prompt": "show the current song, 2 apps high 4 apps wide, and total plays, from my listening stats Worker, in the style of the 'a slice of life' album cover by Deathbrain", "look": {"level": 3, "style": "Moon orbit", "idea": "What song is on now, and how many plays", "hero": "The song title beside a moon that holds its cover", "archetype": "picture", "palette": "sky blue to haze to pink glow, pale moon, thin gold orbit", "type": "default"}, "hosts": ["lastfm-stats.kzn-intranet.workers.dev", "i.scdn.co", "lastfm.freetls.fastly.net"], "location": false, "settings": [], "connector": null, "updates": [{"kind": "poll", "origin": "inferred", "minutes": 15}]}
+{
+ "skill": "f20da9d1.85cc35c3",
+ "harness": "1.1",
+ "name": "Listening Week",
+ "prompt": "medium (4x2): this week's top artist and top song, plays this week and a bar per day; small (2x2): my listening streak, from my listening stats Worker, in the style of the 'a slice of life' album cover by Deathbrain. Now playing was dropped: widgets only refresh every 15 to 60 minutes.",
+ "look": {
+  "level": 3,
+  "style": "Moon orbit",
+  "idea": "Who and what I played most this week",
+  "hero": "Top artist in the moon, the week's bars",
+  "archetype": "chart",
+  "palette": "sky blue to haze to pink glow, pale moon, thin gold orbit",
+  "type": "default"
+ },
+ "hosts": [
+  "lastfm-stats.kzn-intranet.workers.dev",
+  "i.scdn.co",
+  "lastfm.freetls.fastly.net"
+ ],
+ "location": false,
+ "settings": [],
+ "connector": null,
+ "updates": [
+  {
+   "kind": "poll",
+   "origin": "inferred",
+   "minutes": 60
+  },
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": 1440
+  }
+ ]
+}

@@ -53,6 +53,12 @@ export function fakeSpotify({ plays = [], playing = null, user = 'luna' } = {}) 
       const items = [...api.plays].sort((a, b) => b.ts - a.ts).slice(0, 50).map(toPlay);
       return Response.json({ items });
     }
+    if (url.pathname === '/v1/search') {
+      const q = url.searchParams.get('q');
+      const photo = api.photos?.[q];
+      const items = photo === undefined ? [] : [{ name: q.toLowerCase(), images: photo ? [{ url: 'https://img.example/a640.jpg', width: 640 }, { url: photo, width: 320 }] : [] }];
+      return Response.json({ artists: { items: [{ name: `${q} Tribute Band`, images: [{ url: 'https://img.example/wrong.jpg', width: 320 }] }, ...items] } });
+    }
     if (url.pathname === '/v1/me/player/currently-playing') {
       return api.playing ? Response.json({ is_playing: true, item: toPlay(api.playing).track }) : new Response(null, { status: 204 });
     }

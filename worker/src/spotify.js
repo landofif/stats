@@ -146,3 +146,46 @@ const row = (t) => ({
 export const mapPlays = (items) => items
   .filter((i) => i?.track && i.played_at)
   .map((i) => ({ ts: Math.floor(Date.parse(i.played_at) / 1000), ...row(i.track) }));
+
+// Artist photos for the top lists, looked up by name with Spotify's search and kept in D1:
+// a found photo for 30 days, "none found" for 7. At most `budget` lookups per call, so a long
+// list fills over a few requests instead of making one slow. Without a Spotify login, or if a
+// lookup fails, the artist simply has no photo yet.
+const PHOTO_DAYS = 30;
+const NO_PHOTO_DAYS = 7;
+
+export async function artistPhotos(env, names, now = Math.floor(Date.now() / 1000), budget = 10) {
+  const db = env.DB;
+  const unique = [...new Set(names.filter(Boolean))];
+  if (!unique.length) return {};
+  await db.prepare(
+    'CREATE TABLE IF NOT EXISTS artist_photos (artist TEXT PRIMARY KEY, image TEXT NOT NULL, checked INTEGER NOT NULL) WITHOUT ROWID',
+  ).run();
+  const { results } = await db.prepare(
+    `SELECT artist, image, checked FROM artist_photos WHERE artist IN (SELECT value FROM json_each(?))`,
+  ).bind(JSON.stringify(unique)).all();
+  const known = new Map(results.map((r) => [r.artist, r]));
+  const fresh = (r) => r && now - r.checked < (r.image ? PHOTO_DAYS : NO_PHOTO_DAYS) * 86400;
+  const todo = unique.filter((n) => !fresh(known.get(n))).slice(0, budget);
+
+  if (todo.length && (await signedIn(env))) {
+    const found = await Promise.all(todo.map((name) => findPhoto(env, name, now).catch(() => undefined)));
+    const rows = todo.map((artist, i) => [artist, found[i]]).filter(([, image]) => image !== undefined);
+    for (const [artist, image] of rows) known.set(artist, { artist, image, checked: now });
+    if (rows.length) {
+      await db.prepare(
+        `INSERT INTO artist_photos (artist, image, checked) SELECT value->>0, value->>1, ? FROM json_each(?) WHERE true
+         ON CONFLICT (artist) DO UPDATE SET image = excluded.image, checked = excluded.checked`,
+      ).bind(now, JSON.stringify(rows)).run();
+    }
+  }
+  return Object.fromEntries([...known].filter(([, r]) => r.image).map(([name, r]) => [name, r.image]));
+}
+
+// The ~300 px photo of the artist whose name matches (case aside), '' when there is none.
+async function findPhoto(env, name, now) {
+  const q = new URLSearchParams({ q: name, type: 'artist', limit: '5' });
+  const items = (await get(env, `/search?${q}`, now))?.artists?.items ?? [];
+  const match = items.find((a) => a?.name?.toLowerCase() === name.toLowerCase());
+  return match ? cover(match.images) : '';
+}
