@@ -15,6 +15,6 @@
   ]
   // Secret (set with `wrangler secret put SPOTIFY_CLIENT_ID --config worker/wrangler.jsonc`):
   //   SPOTIFY_CLIENT_ID  the Client ID of luna's Spotify app (the one Needle uses); its redirect
-  //                      URIs must include https://lastfm-stats.kzn-intranet.workers.dev/spotify/callback.
+  //                      URIs must include https://lastfm-stats.luna-stats.workers.dev/spotify/callback.
   // Spotify tokens are kept in D1 (`meta`), never in the repo. Sign in at /spotify/login.
 }

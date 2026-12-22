@@ -1,5 +1,5 @@
 {
- "skill": "f20da9d1.85cc35c3",
+ "skill": "f20da9d1.71ef0d8f",
  "harness": "1.1",
  "name": "Listening Week",
  "prompt": "medium (4x2): this week's top artist and top song, plays this week and a bar per day; small (2x2): my listening streak, from my listening stats Worker, in the style of the 'a slice of life' album cover by Deathbrain. Now playing was dropped: widgets only refresh every 15 to 60 minutes.",
@@ -13,7 +13,7 @@
   "type": "default"
  },
  "hosts": [
-  "lastfm-stats.kzn-intranet.workers.dev",
+  "lastfm-stats.luna-stats.workers.dev",
   "i.scdn.co",
   "lastfm.freetls.fastly.net"
  ],
