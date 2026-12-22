@@ -1,7 +1,7 @@
 // This week (medium and up): top artist and top song this week, plays this week and a bar per day.
 // Small: the listening streak, with the last 4 weeks as dots. Data from the stats Worker.
 // The look follows the "a slice of life" album cover: a soft sky, a pale moon that holds the cover, a thin gold orbit.
-const API = "https://lastfm-stats.kzn-intranet.workers.dev";
+const API = "https://lastfm-stats.luna-stats.workers.dev";
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" };
 const LEFT = { textAlign: "leading", maxWidth: "infinity", frameAlign: "leading" };
 const SKY = { light: "#7FA6EC", dark: "#16224A" }, HAZE = { light: "#C4E7F7", dark: "#26366A" }, GLOW = { light: "#FCE6EE", dark: "#3A3264" };

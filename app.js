@@ -1,5 +1,5 @@
 // Phone site. Only talks to the Worker, which has the scrobble history.
-const API = 'https://lastfm-stats.kzn-intranet.workers.dev';
+const API = 'https://lastfm-stats.luna-stats.workers.dev';
 
 const PERIODS = [
   { id: '7d', label: '7 days', days: 7 },
