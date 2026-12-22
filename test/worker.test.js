@@ -89,3 +89,37 @@ test('bad requests get clear errors', async () => {
   const post = await worker.fetch(new Request('https://worker.example/top', { method: 'POST' }), env);
   assert.equal(post.status, 405);
 });
+
+test('top artists carry their Spotify photo, kept in D1, and fall back to the cover', async () => {
+  await signIn();
+  await worker.scheduled({}, env);
+  api.photos = { Alpha: 'https://img.example/alpha.jpg' };   // Beta: Spotify knows no such artist
+
+  const top = await get('/top?type=artists');
+  assert.deepEqual(top.body.items.map((i) => [i.artist, i.image]), [
+    ['Alpha', 'https://img.example/alpha.jpg'],   // the 300 px one, not the tribute band's
+    ['Beta', 'https://img.example/large.jpg'],
+  ]);
+  const searches = () => api.calls.filter((c) => c.path.startsWith('/v1/search')).length;
+  assert.equal(searches(), 2);
+
+  // Both answers, "none found" too, are remembered: a second request searches nothing.
+  await get('/top?type=artists');
+  assert.equal(searches(), 2);
+
+  // Tracks and albums keep their covers and need no search.
+  const tracks = await get('/top?type=tracks');
+  assert.equal(tracks.body.items[0].image, 'https://img.example/large.jpg');
+  assert.equal(searches(), 2);
+});
+
+test('top artists still answer without a Spotify login or when the search fails', async () => {
+  await env.DB.prepare('INSERT INTO scrobbles VALUES (?, ?, ?, ?, ?, ?)').bind(minutesAgo(5), minutesAgo(5), 'Alpha', 'Song', 'First', 'https://img.example/large.jpg').run();
+  const top = await get('/top?type=artists');
+  assert.deepEqual(top.body.items.map((i) => [i.artist, i.image]), [['Alpha', 'https://img.example/large.jpg']]);
+
+  await signIn();
+  api.fetch = async () => { throw new Error('offline'); };
+  globalThis.fetch = api.fetch;
+  assert.equal((await get('/top?type=artists')).status, 200);
+});

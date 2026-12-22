@@ -9,3 +9,10 @@ CREATE TABLE IF NOT EXISTS scrobbles (
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value) WITHOUT ROWID;
+
+-- Spotify artist photos for top lists, by artist name. image '' = looked up, none found.
+CREATE TABLE IF NOT EXISTS artist_photos (
+  artist TEXT PRIMARY KEY,
+  image TEXT NOT NULL,
+  checked INTEGER NOT NULL   -- unix seconds of the lookup
+) WITHOUT ROWID;

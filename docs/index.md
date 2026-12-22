@@ -14,6 +14,9 @@ The Worker copies every play into D1 once and then answers any range from that c
 - Since 2026-12-08: Spotify's recently-played list (`GET /me/player/recently-played?limit=50`), polled every 2 minutes by the cron. Spotify keeps only the last 50 plays (each ≥30 s), so a Worker outage longer than ~50 songs loses plays; fill such gaps with the importer below.
 - Gaps: `tools/import-spotify-history.js` turns Spotify's data export into SQL. It skips plays within 5 minutes of a stored play of the same track, so overlapping with the Worker's rows is safe.
 
+## Artist photos
+`/top?type=artists` gives each artist's Spotify photo as `image` (search by name, exact match ignoring case, the ~300 px image), else their most played cover as before. Lookups are kept in D1 `artist_photos`: a photo for 30 days, "none found" for 7. At most 10 searches per request, so a long list fills over a few loads. Without a Spotify login, or when a search fails, covers are used. The table is also created on first use, so an existing database needs no migration. Last.fm can't do this: its API has returned a placeholder star for artist images since 2019, and reads need Pro since 2026-12-01.
+
 ## Key files
 - `worker/src/index.js` – routes, CORS, the scheduled sync.
 - `worker/src/sync.js` – the sync (see below).
@@ -21,14 +24,14 @@ The Worker copies every play into D1 once and then answers any range from that c
 - `worker/src/spotify.js` – Spotify sign-in (PKCE), token refresh, recently played, now playing.
 - `tools/import-spotify-history.js` – gap import from Spotify's data export.
 - `worker/src/time.js` – local-time offset and bucket keys.
-- `worker/schema.sql` – tables `scrobbles` and `meta`.
+- `worker/schema.sql` – tables `scrobbles`, `meta` and `artist_photos`.
 - `app.js`, `style.css`, `index.html` – phone site.
 - `desktop/qml/*.qml`, `desktop/main.cpp` – desktop app.
 
 ## Look
-Tinted dark surfaces with pink as the main accent and baby blue as the second (light variants follow the system). Square corners everywhere (no rounding, by request), one loud gradient card for now playing, a hero card for number one in Top. Charts: bars are pink, the listening clock is blue. Motion is short on purpose: 200 ms fades and an 8 px rise, nothing travels across the screen.
-- Colours live in `style.css` (`:root`) and `desktop/qml/Theme.qml`: change both together.
-- Font is Rubik (Google Fonts on the site, the installed font on the desktop). Desktop sidebar icons are ligatures of the installed Material Symbols Rounded font.
+The phone site follows the cover of Deathbrain's "a slice of life" (2026-12-21): a sky gradient from blue through haze to a pink-cream glow, frosted white cards with a white hairline, a deep sky blue as the one accent (now playing, the picked chip and tab, number one in Top), a thin gold like the cover's orbit (the dot after the title, the ring around the now-playing cover, which is round like the moon), an italic serif title over the system sans, faint petals behind the page. Rounder corners (18 px panels, 12 px chips). In dark mode the same field after sunset: deep blue to violet. Charts: bars and the listening clock use the accent. Motion: 300 ms fades and an 8 px rise. Load errors show "Try again".
+- Site colours live in `style.css` (`:root`, plus a dark-mode block). They no longer mirror Needle's `qml/Theme.qml` (Needle's own restyle is still to do). The desktop app here (`desktop/qml/Theme.qml`) still has the older pink and blue look.
+- Font is Fira Sans (Google Fonts) on the site; the desktop app still uses Rubik. Desktop sidebar icons are ligatures of the installed Material Symbols Rounded font.
 
 ## Worker API
 All `GET`, JSON, public. `from`/`to` are unix seconds (`from` inclusive, `to` exclusive, default: everything up to now).
