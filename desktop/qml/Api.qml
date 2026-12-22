@@ -3,7 +3,7 @@ import QtQuick
 
 // Talks to the Worker, which has the scrobble history. Mirrors the helpers in ../../app.js.
 QtObject {
-    readonly property string base: "https://lastfm-stats.kzn-intranet.workers.dev"
+    readonly property string base: "https://lastfm-stats.luna-stats.workers.dev"
     readonly property var periods: [
         { id: "7d", label: "7 days", days: 7 },
         { id: "30d", label: "30 days", days: 30 },

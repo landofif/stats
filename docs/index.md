@@ -58,11 +58,11 @@ Each row also stores `lt`, the play time shifted to wall-clock time in `TZ_NAME`
 ## Setup / deploy
 1. `npm install`. In a shell without nvm there is no `npx`; use `./node_modules/.bin/wrangler`.
 2. Database (once): `wrangler d1 create lastfm-stats`, put the id in `worker/wrangler.jsonc`, then `wrangler d1 execute lastfm-stats --remote --file worker/schema.sql --config worker/wrangler.jsonc`.
-3. Spotify: in luna's Spotify developer app (the one Needle uses) add the redirect URI `https://lastfm-stats.kzn-intranet.workers.dev/spotify/callback`. Then `wrangler secret put SPOTIFY_CLIENT_ID --config worker/wrangler.jsonc`, `npm run deploy`, and open `/spotify/login` on the Worker once.
+3. Spotify: in luna's Spotify developer app (the one Needle uses) add the redirect URI `https://lastfm-stats.luna-stats.workers.dev/spotify/callback`. Then `wrangler secret put SPOTIFY_CLIENT_ID --config worker/wrangler.jsonc`, `npm run deploy`, and open `/spotify/login` on the Worker once.
 4. Phone site: push to GitHub with Pages on (branch `main`, root). Open it in Safari, Share → Add to Home Screen.
 5. Desktop app: `cmake -S desktop -B desktop/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$HOME/.local`, then `cmake --build desktop/build` and `cmake --install desktop/build`. This installs `~/.local/bin/lastfm-stats`, a launcher entry and the icon.
 
-Live: Worker https://lastfm-stats.kzn-intranet.workers.dev, site https://landofif.github.io/stats/, repo `landofif/stats` (local folder `~/lastfm-stats`).
+Live: Worker https://lastfm-stats.luna-stats.workers.dev (the account's workers.dev subdomain was `kzn-intranet` until 2026-12-22), site https://landofif.github.io/stats/, repo `landofif/stats` (local folder `~/lastfm-stats`).
 
 Local preview of the site: the `stats-site` entry in `~/.claude/launch.json`.
 
