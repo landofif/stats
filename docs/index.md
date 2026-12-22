@@ -41,8 +41,8 @@ All `GET`, JSON, public. `from`/`to` are unix seconds (`from` inclusive, `to` ex
 | `/summary` | `{count, backfillDone, lastSync, firstTs, playcount, registered, spotify}`; `playcount`/`registered` are always `null` now (they came from Last.fm); `spotify` says whether the Worker is signed in |
 | `/recent?limit=50` | `{nowPlaying, tracks:[{ts, artist, track, album, image}]}`: stored plays, plus `nowPlaying` live from Spotify (`null` when nothing plays or Spotify fails) |
 | `/spotify/login`, `/spotify/callback` | Spotify sign-in for the Worker (PKCE). The first account is pinned (`meta.spotify_user`); a different one is refused |
-| `/top?type=artists\|tracks\|albums&from=&to=&limit=50` | `{items:[{artist, track?, album?, plays, image}]}` |
-| `/trends?bucket=day\|week\|month&from=&to=` | `{plays, buckets:[{key, plays}], clock}`; `clock[weekday][hour]`, weekday 0 = Sunday |
+| `/top?type=artists\|tracks\|albums&from=&to=&limit=50[&new=1]` | `{items:[{artist, track?, album?, plays, image}]}`; `new=1` keeps only what was first played in the period |
+| `/trends?bucket=day\|week\|month&from=&to=` | `{plays, artists, songs, newArtists, newSongs, start, buckets:[{key, plays, artists, songs, newArtists, newSongs}], clock}`; `clock[weekday][hour]`, weekday 0 = Sunday; `artists`/`songs` count different ones, `new…` those first played there (counted from `start`, the first play of all); a song is artist + title |
 
 `/top` and `/trends` are cacheable for 60 s.
 

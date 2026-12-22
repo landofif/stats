@@ -47,7 +47,8 @@ async function route(url, env) {
       const type = q.get('type') ?? 'artists';
       if (!TOP_TYPES.includes(type)) return json({ error: 'unknown type' }, 400);
       const limit = Math.min(int(q.get('limit'), 50), 200);
-      let items = await top(env.DB, { type, from, to, limit });
+      const onlyNew = q.get('new') === '1';
+      let items = await top(env.DB, { type, from, to, limit, onlyNew });
       if (type === 'artists') {
         // An artist's own Spotify photo where there is one, else their most played cover.
         const photos = await artistPhotos(env, items.map((i) => i.artist), now).catch(() => ({}));
