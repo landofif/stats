@@ -14,6 +14,9 @@ The Worker copies every play into D1 once and then answers any range from that c
 - Since 2026-12-08: Spotify's recently-played list (`GET /me/player/recently-played?limit=50`), polled every 2 minutes by the cron. Spotify keeps only the last 50 plays (each ≥30 s), so a Worker outage longer than ~50 songs loses plays; fill such gaps with the importer below.
 - Gaps: `tools/import-spotify-history.js` turns Spotify's data export into SQL. It skips plays within 5 minutes of a stored play of the same track, so overlapping with the Worker's rows is safe.
 
+## Artist photos
+`/top?type=artists` gives each artist's Spotify photo as `image` (search by name, exact match ignoring case, the ~300 px image), else their most played cover as before. Lookups are kept in D1 `artist_photos`: a photo for 30 days, "none found" for 7. At most 10 searches per request, so a long list fills over a few loads. Without a Spotify login, or when a search fails, covers are used. The table is also created on first use, so an existing database needs no migration. Last.fm can't do this: its API has returned a placeholder star for artist images since 2019, and reads need Pro since 2026-12-01.
+
 ## Key files
 - `worker/src/index.js` – routes, CORS, the scheduled sync.
 - `worker/src/sync.js` – the sync (see below).
@@ -21,7 +24,7 @@ The Worker copies every play into D1 once and then answers any range from that c
 - `worker/src/spotify.js` – Spotify sign-in (PKCE), token refresh, recently played, now playing.
 - `tools/import-spotify-history.js` – gap import from Spotify's data export.
 - `worker/src/time.js` – local-time offset and bucket keys.
-- `worker/schema.sql` – tables `scrobbles` and `meta`.
+- `worker/schema.sql` – tables `scrobbles`, `meta` and `artist_photos`.
 - `app.js`, `style.css`, `index.html` – phone site.
 - `desktop/qml/*.qml`, `desktop/main.cpp` – desktop app.
 
