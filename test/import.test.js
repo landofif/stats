@@ -41,3 +41,12 @@ test('the SQL adds the gap, skips plays the Worker already has, and fixes the co
   assert.equal(all[0].off, 3600, 'local time in winter');
   assert.equal(db.prepare("SELECT value FROM meta WHERE key = 'count'").get().value, 2);
 });
+
+test('the duplicate check looks up nearby plays only, never the whole history per row', () => {
+  // D1 bills every row read: a full scan per imported play used up the free daily limit (2026-12-23).
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../worker/schema.sql', import.meta.url), 'utf8'));
+  const [insert] = toSql(rowsFrom([extended('2026-12-02T10:00:00Z', 'A')]), 'Europe/Zurich').split(';\n');
+  const plan = db.prepare(`EXPLAIN QUERY PLAN ${insert}`).all().map((r) => r.detail);
+  assert.ok(plan.some((d) => /^SEARCH s USING .*ts>\? AND ts<\?\)/.test(d)), plan.join('\n'));
+});

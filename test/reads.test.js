@@ -1,0 +1,75 @@
+// D1 bills rows read, and the free plan stops all reads for the day after 5 million.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../worker/src/index.js';
+import { insert } from '../worker/src/sync.js';
+import { top, trends } from '../worker/src/stats.js';
+import { prepare } from '../worker/src/cache.js';
+import { fakeD1, scrobble } from './fixtures.js';
+
+const TZ = 'Europe/Zurich';
+const NOW = Math.floor(Date.now() / 1000);
+const DAY = 86400;
+
+// A database that notes the query plan of everything it runs.
+function watched() {
+  const db = fakeD1();
+  const plans = [];
+  const wrap = (sql, args = []) => {
+    const real = () => (args.length ? db.prepare(sql).bind(...args) : db.prepare(sql));
+    const run = (how) => async () => {
+      if (/^\s*SELECT/.test(sql)) {
+        const explain = db.prepare(`EXPLAIN QUERY PLAN ${sql}`);
+        const { results } = await (args.length ? explain.bind(...args) : explain).all();
+        plans.push(...results.map((r) => r.detail));
+      }
+      return real()[how]();
+    };
+    return { bind: (...a) => wrap(sql, a), all: run('all'), first: run('first'), run: run('run') };
+  };
+  return { prepare: (sql) => wrap(sql), plans };
+}
+
+const PLAYS = [
+  scrobble(NOW - 200 * DAY, 'Alpha', 'Old'),
+  scrobble(NOW - 5 * DAY, 'Alpha', 'Old'),
+  scrobble(NOW - 4 * DAY, 'Alpha', 'Fresh'),
+  scrobble(NOW - 3 * DAY, 'Beta', 'Fresh'),
+];
+
+test('a short period never reads the whole history', async () => {
+  const db = watched();
+  await insert(db, PLAYS, TZ);
+  const period = { from: NOW - 30 * DAY, to: NOW + 1 };
+  const t = await trends(db, { ...period, bucket: 'day', tz: TZ, now: NOW });
+  assert.deepEqual([t.artists, t.songs, t.newArtists, t.newSongs], [2, 3, 1, 2]);
+  const songs = await top(db, { type: 'tracks', ...period, limit: 9, onlyNew: true });
+  assert.deepEqual(songs.map((s) => `${s.artist} ${s.track}`), ['Beta Fresh', 'Alpha Fresh']);
+  assert.deepEqual((await top(db, { type: 'artists', ...period, limit: 9, onlyNew: true })).map((a) => a.artist), ['Beta']);
+  assert.deepEqual(db.plans.filter((p) => /^SCAN (scrobbles|p|s)\b/.test(p)), []);
+  assert.ok(db.plans.some((p) => /scrobbles_song/.test(p)));
+});
+
+test('an all-time answer is reused, a short one is always fresh', async () => {
+  const env = { DB: fakeD1(), TZ_NAME: TZ };
+  await insert(env.DB, PLAYS, TZ);
+  const plays = async (path) => (await (await worker.fetch(new Request(`https://w.example${path}`), env)).json());
+  const week = `/trends?bucket=day&from=${NOW - 7 * DAY}`;
+  assert.equal((await plays('/trends?bucket=month')).plays, 4);
+  assert.equal((await plays(week)).plays, 3);
+  await insert(env.DB, [scrobble(NOW - 60, 'Gamma', 'Newest')], TZ);
+  assert.equal((await plays('/trends?bucket=month')).plays, 4);
+  assert.equal((await plays(week)).plays, 4);
+  await env.DB.prepare('UPDATE cache SET at = at - 1801').run();
+  assert.equal((await plays('/trends?bucket=month')).plays, 5);
+});
+
+test('the cron adds what an older database lacks', async () => {
+  const env = { DB: fakeD1(), TZ_NAME: TZ };
+  await env.DB.prepare('DROP INDEX scrobbles_song').run();
+  await env.DB.prepare('DROP TABLE cache').run();
+  await worker.scheduled({}, env);
+  await prepare(env.DB); // again is harmless
+  const { results } = await env.DB.prepare("SELECT name FROM sqlite_master WHERE name IN ('scrobbles_song', 'cache') ORDER BY 1").all();
+  assert.deepEqual(results.map((r) => r.name), ['cache', 'scrobbles_song']);
+});

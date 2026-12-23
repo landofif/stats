@@ -2,6 +2,7 @@
 // routes are the Spotify sign-in, which only an account allowed in luna's Spotify app can finish.
 import { sync } from './sync.js';
 import { loginUrl, finishLogin, currentlyPlaying, signedIn, artistPhotos, CALLBACK_PATH } from './spotify.js';
+import { cached, prepare } from './cache.js';
 import { top, trends, status, TOP_TYPES, BUCKETS } from './stats.js';
 
 const json = (data, status = 200, maxAge = 0) => new Response(JSON.stringify(data), {
@@ -48,7 +49,8 @@ async function route(url, env) {
       if (!TOP_TYPES.includes(type)) return json({ error: 'unknown type' }, 400);
       const limit = Math.min(int(q.get('limit'), 50), 200);
       const onlyNew = q.get('new') === '1';
-      let items = await top(env.DB, { type, from, to, limit, onlyNew });
+      let items = await cached(env.DB, { key: `top ${type} ${from} ${q.get('to')} ${limit} ${onlyNew}`, from, to, now },
+        () => top(env.DB, { type, from, to, limit, onlyNew }));
       if (type === 'artists') {
         // An artist's own Spotify photo where there is one, else their most played cover.
         const photos = await artistPhotos(env, items.map((i) => i.artist), now).catch(() => ({}));
@@ -59,7 +61,8 @@ async function route(url, env) {
     case '/trends': {
       const bucket = q.get('bucket') ?? 'day';
       if (!BUCKETS.includes(bucket)) return json({ error: 'unknown bucket' }, 400);
-      return json(await trends(env.DB, { from, to, bucket, tz: env.TZ_NAME, now }), 200, 60);
+      return json(await cached(env.DB, { key: `trends ${bucket} ${from} ${q.get('to')}`, from, to, now },
+        () => trends(env.DB, { from, to, bucket, tz: env.TZ_NAME, now })), 200, 60);
     }
     default:
       return json({ error: 'not found' }, 404);
@@ -77,6 +80,8 @@ export default {
   },
 
   async scheduled(event, env) {
+    // Copying plays matters more: Spotify forgets all but the last 50.
+    await prepare(env.DB).catch((err) => console.error('prepare:', err.message));
     if (env.SPOTIFY_CLIENT_ID && await signedIn(env)) await sync(env);
   },
 };
