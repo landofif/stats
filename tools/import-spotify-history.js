@@ -32,14 +32,16 @@ export function rowsFrom(entries, { from = 0, to = Infinity } = {}) {
 }
 
 // One statement per batch: rows near an existing play of the same track are skipped, so the
-// rows the Worker already copied (with slightly different times) aren't doubled.
+// rows the Worker already copied (with slightly different times) aren't doubled. The check is a
+// range on `ts` so it uses an index: D1 bills every row read, and ABS() would read the
+// whole table for each imported play.
 export function toSql(rows, tz, batch = 500) {
   const out = [];
   for (let i = 0; i < rows.length; i += batch) {
     const json = JSON.stringify(rows.slice(i, i + batch).map((r) => [r.ts, r.ts + offsetSeconds(r.ts, tz), r.artist, r.track, r.album, r.image]));
     out.push(`INSERT OR IGNORE INTO scrobbles (ts, lt, artist, track, album, image)
 SELECT j.value->>0, j.value->>1, j.value->>2, j.value->>3, j.value->>4, j.value->>5 FROM json_each('${json.replace(/'/g, "''")}') AS j
-WHERE NOT EXISTS (SELECT 1 FROM scrobbles s WHERE s.artist = j.value->>2 AND s.track = j.value->>3 AND ABS(s.ts - (j.value->>0)) < ${SAME_PLAY_SECONDS});`);
+WHERE NOT EXISTS (SELECT 1 FROM scrobbles s WHERE s.artist = j.value->>2 AND s.track = j.value->>3 AND s.ts > (j.value->>0) - ${SAME_PLAY_SECONDS} AND s.ts < (j.value->>0) + ${SAME_PLAY_SECONDS});`);
   }
   out.push("INSERT INTO meta (key, value) VALUES ('count', (SELECT COUNT(*) FROM scrobbles)) ON CONFLICT (key) DO UPDATE SET value = excluded.value;");
   return out.join('\n');

@@ -8,17 +8,27 @@ const TOP = {
 };
 export const TOP_TYPES = Object.keys(TOP);
 
+// True when `alias` (a row with these columns) has no play before the bound `ts`. One index
+// lookup per row. INDEXED BY makes a missing index an error: without it, every row would read
+// the whole table, and D1's free plan stops all reads for the day after 5 million rows.
+const notHeardBefore = (cols, alias) => `NOT EXISTS (
+  SELECT 1 FROM scrobbles s INDEXED BY scrobbles_song
+  WHERE ${cols.split(', ').map((c) => `s.${c} = ${alias}.${c}`).join(' AND ')} AND s.ts < ?)`;
+
 // `image` is the cover played most in the period, so an artist gets their most played
 // album's. Plays without a cover don't count. The play count is zero-padded in front of
 // the URL so MAX() picks by count; SUBSTR cuts it off again.
 // `onlyNew` keeps only what was first played in the period (nothing before `from`).
 export async function top(db, { type, from, to, limit, onlyNew = false }) {
   const { cols, where } = TOP[type];
-  const fresh = onlyNew ? `AND (${cols}) NOT IN (SELECT ${cols} FROM scrobbles WHERE ts < ?)` : '';
+  // Albums aren't in the index, so they compare against one list of everything before `from`.
+  const fresh = !onlyNew ? '' : type === 'albums'
+    ? `AND (${cols}) NOT IN (SELECT ${cols} FROM scrobbles WHERE ts < ?)`
+    : `AND ${notHeardBefore(cols, 'p')}`;
   const { results } = await db.prepare(
     `SELECT ${cols}, SUM(n) AS plays,
             COALESCE(SUBSTR(MAX(CASE WHEN image != '' THEN printf('%08d', n) || image END), 9), '') AS image
-     FROM (SELECT ${cols}, image, COUNT(*) AS n, MAX(ts) AS last FROM scrobbles
+     FROM (SELECT ${cols}, image, COUNT(*) AS n, MAX(ts) AS last FROM scrobbles p
            WHERE ts >= ? AND ts < ? ${where} ${fresh} GROUP BY ${cols}, image)
      GROUP BY ${cols} ORDER BY plays DESC, MAX(last) DESC LIMIT ?`,
   ).bind(from, to, ...(onlyNew ? [from] : []), limit).all();
@@ -44,9 +54,9 @@ export async function trends(db, { from, to, bucket, tz, now }) {
   const key = BUCKET[bucket];
   const firstOf = (cols) => db.prepare(
     `SELECT ${key} AS bucket, COUNT(*) AS n
-     FROM (SELECT MIN(ts) AS ts, MIN(lt) AS lt FROM scrobbles GROUP BY ${cols})
-     WHERE ts >= ? AND ts < ? GROUP BY 1`,
-  ).bind(from, to).all();
+     FROM (SELECT ${cols}, MIN(lt) AS lt FROM scrobbles WHERE ts >= ? AND ts < ? GROUP BY ${cols}) f
+     WHERE ${notHeardBefore(cols, 'f')} GROUP BY 1`,
+  ).bind(from, to, from).all();
   const [{ results }, { results: kinds }, total, { results: newArtists }, { results: newSongs }] = await Promise.all([
     db.prepare(
       `SELECT ${key} AS bucket,

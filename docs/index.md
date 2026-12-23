@@ -21,10 +21,11 @@ The Worker copies every play into D1 once and then answers any range from that c
 - `worker/src/index.js` – routes, CORS, the scheduled sync.
 - `worker/src/sync.js` – the sync (see below).
 - `worker/src/stats.js` – SQL for top lists and trends.
+- `worker/src/cache.js` – stored answers for long periods, and the index/table an older database lacks.
 - `worker/src/spotify.js` – Spotify sign-in (PKCE), token refresh, recently played, now playing.
 - `tools/import-spotify-history.js` – gap import from Spotify's data export.
 - `worker/src/time.js` – local-time offset and bucket keys.
-- `worker/schema.sql` – tables `scrobbles`, `meta` and `artist_photos`.
+- `worker/schema.sql` – tables `scrobbles`, `meta`, `artist_photos` and `cache`, index `scrobbles_song`.
 - `app.js`, `style.css`, `index.html` – phone site.
 - `desktop/qml/*.qml`, `desktop/main.cpp` – desktop app.
 
@@ -69,7 +70,7 @@ Local preview of the site: the `stats-site` entry in `~/.claude/launch.json`.
 ## Gotchas
 - SQLite needs `WHERE true` in `INSERT … SELECT … ON CONFLICT` (see `setMeta`), or it reads ON CONFLICT as a join clause.
 - Cloudflare free plan limits shape the sync: 10 ms CPU and 50 D1 queries per run (hence one JSON-parameter insert per run), and 100,000 D1 row writes per day. A history larger than that pauses when the limit is hit and continues the next day; nothing is lost.
-- D1 also bills rows read: an all-time top list reads the whole table. The apps cache answers for a minute to keep that down.
+- D1's free plan also stops every read after 5 million rows in a UTC day; the site, the widget and Needle then show `D1_ERROR … daily row read limit` until midnight UTC, and the sync stops too (more than 50 songs meanwhile are lost; fill the gap from an export). It happened on 2026-12-23: the importer's duplicate check read the whole table for each of 269 plays (about 6 million rows), on top of heavy Trends use. To keep reads down: never scan `scrobbles` per row; "first heard" goes through the index `scrobbles_song` (with `INDEXED BY`, so a missing index is an error and not a scan); answers for periods over 60 days are kept in the table `cache` for 30 minutes (`worker/src/cache.js`), so those can lag that long. The cron creates both on an older database. To see what reads most: `wrangler d1 insights lastfm-stats --sort-by=reads --sort-type=sum --timePeriod=1d --config worker/wrangler.jsonc`.
 - Changing `TZ_NAME` does not rewrite `lt` for rows already stored.
 - Spotify's recently-played only lists plays of 30 s or more, and only the last 50.
 - Old Last.fm rows and new Spotify rows of the same album can carry different cover URLs; top lists pick the most played one.
@@ -77,4 +78,4 @@ Local preview of the site: the `stats-site` entry in `~/.claude/launch.json`.
 - Track and artist names are untrusted text: the site builds DOM nodes (no `innerHTML`), and QML `Text` showing them sets `textFormat: Text.PlainText`.
 
 ## Tests
-`npm test`: `time.test.js`, `sync.test.js`, `spotify.test.js`, `stats.test.js`, `import.test.js` (unit, on a fake Spotify and SQLite) and `worker.test.js` (integration: the real handlers, sign-in, scheduled sync, then every route). The apps have no automated tests.
+`npm test`: `time.test.js`, `sync.test.js`, `spotify.test.js`, `stats.test.js`, `import.test.js`, `reads.test.js` (unit, on a fake Spotify and SQLite) and `worker.test.js` (integration: the real handlers, sign-in, scheduled sync, then every route). The apps have no automated tests.
