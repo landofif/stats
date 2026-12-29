@@ -61,6 +61,9 @@ test('after signing in, the cron copies plays and the routes serve them', async 
   assert.deepEqual(top.body.items.map((i) => [i.artist, i.plays]), [['Alpha', 2], ['Beta', 1]]);
   assert.match(top.headers.get('cache-control'), /max-age=60/);
 
+  const { body: counts } = await get('/counts');
+  assert.deepEqual([...counts.songs, ...counts.since].sort(), [['Alpha', 'Song A', 1], ['Alpha', 'Song B', 1], ['Beta', 'Song C', 1]]);
+
   const recent = await get('/recent?limit=2');
   assert.deepEqual(recent.body.nowPlaying, { artist: 'Beta', track: 'Song D', album: 'Second', image: 'https://img.example/large.jpg' });
   assert.deepEqual(recent.body.tracks.map((t) => t.track), ['Song A', 'Song B']);

@@ -44,8 +44,9 @@ All `GET`, JSON, public. `from`/`to` are unix seconds (`from` inclusive, `to` ex
 | `/spotify/login`, `/spotify/callback` | Spotify sign-in for the Worker (PKCE). The first account is pinned (`meta.spotify_user`); a different one is refused |
 | `/top?type=artists\|tracks\|albums&from=&to=&limit=50[&new=1]` | `{items:[{artist, track?, album?, plays, image}]}`; `new=1` keeps only what was first played in the period |
 | `/trends?bucket=day\|week\|month&from=&to=` | `{plays, artists, songs, newArtists, newSongs, start, buckets:[{key, plays, artists, songs, newArtists, newSongs}], clock}`; `clock[weekday][hour]`, weekday 0 = Sunday; `artists`/`songs` count different ones, `new…` those first played there (counted from `start`, the first play of all); a song is artist + title |
+| `/counts` | `{songs:[[artist, track, plays]], since:[…]}`: every song's play count. `songs` is counted once a day (it reads the whole history), `since` holds the plays after that; add the two up. Needle's song lists use it |
 
-`/top` and `/trends` are cacheable for 60 s.
+`/top`, `/trends` and `/counts` are cacheable for 60 s.
 
 ## How the sync works
 The cron (`*/2 * * * *`) calls `sync()`: one recently-played request, and only plays newer than the newest stored row go in. Older rows came from Last.fm with start times, and Spotify logs a play about when it ends, so the same play would get a different timestamp.

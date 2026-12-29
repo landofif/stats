@@ -3,7 +3,7 @@
 import { sync } from './sync.js';
 import { loginUrl, finishLogin, currentlyPlaying, signedIn, artistPhotos, CALLBACK_PATH } from './spotify.js';
 import { cached, prepare } from './cache.js';
-import { top, trends, status, TOP_TYPES, BUCKETS } from './stats.js';
+import { top, trends, counts, status, TOP_TYPES, BUCKETS } from './stats.js';
 
 const json = (data, status = 200, maxAge = 0) => new Response(JSON.stringify(data), {
   status,
@@ -58,6 +58,8 @@ async function route(url, env) {
       }
       return json({ items }, 200, 60);
     }
+    case '/counts':
+      return json(await counts(env.DB, now), 200, 60);
     case '/trends': {
       const bucket = q.get('bucket') ?? 'day';
       if (!BUCKETS.includes(bucket)) return json({ error: 'unknown bucket' }, 400);

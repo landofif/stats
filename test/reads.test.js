@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../worker/src/index.js';
 import { insert } from '../worker/src/sync.js';
-import { top, trends } from '../worker/src/stats.js';
+import { top, trends, counts } from '../worker/src/stats.js';
 import { prepare } from '../worker/src/cache.js';
 import { fakeD1, scrobble } from './fixtures.js';
 
@@ -15,9 +15,11 @@ const DAY = 86400;
 function watched() {
   const db = fakeD1();
   const plans = [];
+  const ranges = []; // `from` of each song count
   const wrap = (sql, args = []) => {
     const real = () => (args.length ? db.prepare(sql).bind(...args) : db.prepare(sql));
     const run = (how) => async () => {
+      if (/^SELECT artist, track, COUNT/.test(sql)) ranges.push(args[0]);
       if (/^\s*SELECT/.test(sql)) {
         const explain = db.prepare(`EXPLAIN QUERY PLAN ${sql}`);
         const { results } = await (args.length ? explain.bind(...args) : explain).all();
@@ -27,7 +29,7 @@ function watched() {
     };
     return { bind: (...a) => wrap(sql, a), all: run('all'), first: run('first'), run: run('run') };
   };
-  return { prepare: (sql) => wrap(sql), plans };
+  return { prepare: (sql) => wrap(sql), plans, ranges };
 }
 
 const PLAYS = [
@@ -62,6 +64,30 @@ test('an all-time answer is reused, a short one is always fresh', async () => {
   assert.equal((await plays(week)).plays, 4);
   await env.DB.prepare('UPDATE cache SET at = at - 1801').run();
   assert.equal((await plays('/trends?bucket=month')).plays, 5);
+});
+
+test('song counts are current, but the whole history is read only once a day', async () => {
+  const db = watched();
+  await insert(db, PLAYS, TZ);
+  const total = async (now) => {
+    const { songs, since } = await counts(db, now);
+    const sum = {};
+    for (const [artist, track, plays] of [...songs, ...since]) sum[`${artist} ${track}`] = (sum[`${artist} ${track}`] ?? 0) + plays;
+    return sum;
+  };
+  assert.deepEqual(await total(NOW), { 'Alpha Old': 2, 'Alpha Fresh': 1, 'Beta Fresh': 1 });
+  const wholeReads = () => db.ranges.filter((from) => from === 0).length;
+  assert.equal(wholeReads(), 1);
+
+  // Stored late, with a time before the last count.
+  await insert(db, [scrobble(NOW - 600, 'Alpha', 'Old')], TZ);
+  assert.equal((await total(NOW + 60))['Alpha Old'], 3);
+  // Another long period clears old answers, but not this one.
+  await worker.fetch(new Request('https://w.example/trends?bucket=month'), { DB: db, TZ_NAME: TZ });
+  assert.equal((await total(NOW + 23 * 3600))['Alpha Old'], 3);
+  assert.equal(wholeReads(), 1);
+  assert.equal((await total(NOW + 25 * 3600))['Alpha Old'], 3);
+  assert.equal(wholeReads(), 2);
 });
 
 test('the cron adds what an older database lacks', async () => {
