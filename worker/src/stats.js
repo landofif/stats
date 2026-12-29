@@ -1,5 +1,6 @@
 // Stats computed from the stored scrobbles.
 import { bucketKey, bucketRange } from './time.js';
+import { cached } from './cache.js';
 
 const TOP = {
   artists: { cols: 'artist', where: '' },
@@ -33,6 +34,26 @@ export async function top(db, { type, from, to, limit, onlyNew = false }) {
      GROUP BY ${cols} ORDER BY plays DESC, MAX(last) DESC LIMIT ?`,
   ).bind(from, to, ...(onlyNew ? [from] : []), limit).all();
   return results;
+}
+
+const DAY = 86400;
+
+// Every song with its play count: [[artist, track, plays], ...], plus what was played since
+// that was counted, in the same shape. Counting reads the whole history, so it is done once a
+// day; `since` reads only the newest plays, so the sum is always current.
+// Counting stops an hour ago, since the sync stores a play some minutes after its time.
+export async function counts(db, now) {
+  const count = async (from, to) => {
+    const { results } = await db.prepare(
+      'SELECT artist, track, COUNT(*) AS plays FROM scrobbles WHERE ts >= ? AND ts < ? GROUP BY artist, track',
+    ).bind(from, to).all();
+    return results.map((r) => [r.artist, r.track, r.plays]);
+  };
+  const { until, songs } = await cached(db, { key: 'counts', from: 0, to: now, now, keep: DAY }, async () => {
+    const until = now - 3600;
+    return { until, songs: await count(0, until) };
+  });
+  return { songs, since: await count(until, now + 1) };
 }
 
 // Keys must match bucketKey() in time.js.
