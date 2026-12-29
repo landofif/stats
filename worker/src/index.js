@@ -3,7 +3,11 @@
 import { sync } from './sync.js';
 import { loginUrl, finishLogin, currentlyPlaying, signedIn, artistPhotos, CALLBACK_PATH } from './spotify.js';
 import { cached, prepare } from './cache.js';
+import { recap } from './recap.js';
 import { top, trends, counts, status, TOP_TYPES, BUCKETS } from './stats.js';
+
+// A recap reads the year many times over, so it is made at most this often.
+const RECAP_SECONDS = 6 * 3600;
 
 const json = (data, status = 200, maxAge = 0) => new Response(JSON.stringify(data), {
   status,
@@ -57,6 +61,17 @@ async function route(url, env) {
         items = items.map((i) => (photos[i.artist] ? { ...i, image: photos[i.artist] } : i));
       }
       return json({ items }, 200, 60);
+    }
+    case '/recap': {
+      const year = int(q.get('year'), new Date(now * 1000).getUTCFullYear());
+      if (year < 2000 || year > 2100) return json({ error: 'unknown year' }, 400);
+      const data = await cached(env.DB, { key: `recap ${year}`, from: 0, to: now, now, keep: RECAP_SECONDS },
+        () => recap(env.DB, { year, tz: env.TZ_NAME, now }));
+      if (!data.plays) return json(data, 200, 60);
+      const names = [...new Set([...data.topArtists, ...data.newArtists].map((a) => a.artist))];
+      const photos = await artistPhotos(env, names, now).catch(() => ({}));
+      const pictured = (list) => list.map((a) => ({ ...a, image: photos[a.artist] || a.image }));
+      return json({ ...data, topArtists: pictured(data.topArtists), newArtists: pictured(data.newArtists) }, 200, 60);
     }
     case '/counts':
       return json(await counts(env.DB, now), 200, 60);

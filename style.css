@@ -152,7 +152,7 @@ h2 { font-size: var(--text-strong); font-weight: 600; color: var(--text); margin
 .top .row:first-child { background: var(--accent); color: var(--accent-ink); padding: 12px 14px; border-radius: var(--radius); }
 .top .row:first-child .rank { background: var(--accent-ink); color: var(--accent); width: 38px; height: 38px; font-size: var(--text-lead); }
 .top .row:first-child .art { width: 64px; height: 64px; border-radius: 50%; background: rgb(255 255 255 / 0.3); box-shadow: 0 0 0 2px var(--gold); }
-.top .row:first-child .name { font-size: var(--text-large); font-weight: 700; }
+.top .row:first-child .name { font-size: var(--text-large); font-weight: 700; line-height: 1.2; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .top .row:first-child .sub { color: inherit; opacity: 0.8; font-size: var(--text-body); }
 .top .row:first-child .side { color: inherit; font-size: var(--text-large); font-weight: 700; }
 .top .side { font-size: var(--text-body); }
@@ -183,6 +183,18 @@ h2 { font-size: var(--text-strong); font-weight: 600; color: var(--text); margin
 .clock button:active { transform: none; }
 .clock button:hover, .clock button:focus-visible, .clock button[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: -1px; }
 
+/* Recap: the year as the accent card, then lists and two facts. */
+.year { background: var(--accent); color: var(--accent-ink); padding: 20px; }
+.year .label { font-size: var(--text-small); font-weight: 600; opacity: 0.8; }
+.year .value { font-size: var(--text-heading); font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.year .sub { color: inherit; opacity: 0.8; white-space: normal; }
+.facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 18px; }
+.fact { margin: 0; min-width: 0; }
+.fact .value { font-size: var(--text-large); font-weight: 700; }
+.fact .sub { white-space: normal; overflow-wrap: anywhere; }
+.found { margin: -4px 8px 10px; color: var(--muted); font-size: var(--text-small); }
+.months { margin-top: 18px; }
+
 /* Floating tab bar: a frosted cloud. */
 #tabs {
   position: fixed;
@@ -200,6 +212,10 @@ h2 { font-size: var(--text-strong); font-weight: 600; color: var(--text); margin
 }
 #tabs button { display: flex; align-items: center; gap: 6px; padding: 9px 16px; color: var(--muted); border-radius: var(--radius-small); font-size: var(--text-body); font-weight: 500; transition: background var(--motion) var(--ease), color var(--motion); }
 #tabs button:hover { color: var(--text); background: var(--surface-2); }
+/* Four tabs on a phone: the icon goes above its word. */
+@media (max-width: 460px) {
+  #tabs button { flex-direction: column; gap: 2px; padding: 7px 14px; font-size: var(--text-tiny); }
+}
 #tabs svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #tabs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 
