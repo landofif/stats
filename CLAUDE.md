@@ -8,3 +8,4 @@ Personal listening stats: a Cloudflare Worker with the play history, a phone sit
 - Tests: `npm test` (Node's built-in runner; D1 is faked with `node:sqlite`). Fixtures are made up.
 - The repo is public: the Spotify Client ID is a Worker secret, and Spotify tokens live in D1 `meta`. Never put them in a file.
 - `tools/import-spotify-history.js` fills gaps from Spotify's data export (SQL for `wrangler d1 execute`).
+- Tied to Needle: when a change here also makes sense there (look, Stats page, Worker API), carry it over in the same piece of work, or say why not. A Worker API or address change always needs a check of Needle's `qml/StatsApi.qml`.
