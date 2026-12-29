@@ -33,7 +33,39 @@ function h(tag, attrs = {}, ...kids) {
 
 // ---- data ----
 const cache = new Map();
+const pending = new Map();
 let drawId = 0;
+
+// The answer to `path`, asked for once however many wait for it, and kept in `cache`.
+function get(path) {
+  if (!pending.has(path)) {
+    pending.set(path, (async () => {
+      const res = await fetch(API + path);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? res.status);
+      cache.set(path, { data, at: Date.now() });
+      return data;
+    })().finally(() => pending.delete(path)));
+  }
+  return pending.get(path);
+}
+const isFresh = (hit) => hit && Date.now() - hit.at < 60e3;
+
+// One part of a page that has its own request: draw(data) returns what goes into `el`. If it
+// fails, the rest of the page stays.
+async function part(path, el, draw) {
+  const hit = cache.get(path);
+  el.replaceChildren(...(hit ? draw(hit.data) : [h('p', { class: 'wait' }, 'Loading…')]));
+  if (isFresh(hit)) return;
+  try {
+    el.replaceChildren(...draw(await get(path)));
+  } catch (err) {
+    if (!hit) {
+      el.replaceChildren(h('p', { class: 'wait error' }, `Could not load: ${err.message}`),
+        h('button', { class: 'retry', onclick: () => part(path, el, draw) }, 'Try again'));
+    }
+  }
+}
 
 // Draws cached data at once, then refreshes it if it is `live` or over a minute old.
 async function load(path, draw, live = false) {
@@ -43,12 +75,9 @@ async function load(path, draw, live = false) {
   $('#content').classList.add('enter');
   if (hit) draw(hit.data);
   else $('#content').replaceChildren(h('p', { class: 'hint' }, 'Loading…'));
-  if (hit && !live && Date.now() - hit.at < 60e3) return;
+  if (!live && isFresh(hit)) return;
   try {
-    const res = await fetch(API + path);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error ?? res.status);
-    cache.set(path, { data, at: Date.now() });
+    const data = await get(path);
     if (id !== drawId) return;
     if (hit) $('#content').classList.remove('enter');
     draw(data);
@@ -169,64 +198,206 @@ function bucketLabel(key, bucket) {
   return bucket === 'week' ? `Week of ${day.replace(/^\w+,? /, '')}` : day;
 }
 
-// Hover, focus or tap on a mark writes its value to the caption above the chart.
-function marks(caption, idle) {
+// Hover, focus or tap on a mark writes its value to the caption above the chart. With `open`,
+// the mark also opens: at once, or with `aim` (bars too thin for a finger) a first tap only
+// picks it, and a second tap or the caption's button opens it.
+function marks(caption, idle, aim = false) {
   let picked;
+  let tapped;
+  let pointer;
   caption.replaceChildren(idle);
-  return (text, value) => {
+  return (text, value, open) => {
     const pick = (e) => {
+      if (e.pointerType) pointer = e.pointerType;
       picked?.setAttribute('aria-pressed', 'false');
       picked = e.currentTarget;
       picked.setAttribute('aria-pressed', 'true');
-      caption.replaceChildren(`${text}: `, h('b', {}, value));
+      caption.replaceChildren(h('span', {}, `${text}: `, h('b', {}, value)),
+        ...(open && aim ? [h('button', { class: 'open', onclick: open }, 'Open')] : []));
     };
-    return { 'aria-label': `${text}: ${value}`, 'aria-pressed': 'false', onpointerenter: pick, onfocus: pick, onclick: pick };
+    const click = (e) => {
+      // Enter on a focused bar has no pointer (detail 0) and is exact, like a mouse.
+      const exact = !aim || pointer === 'mouse' || e.detail === 0 || tapped === e.currentTarget;
+      tapped = e.currentTarget;
+      pick(e);
+      if (open && exact) open();
+    };
+    return { 'aria-label': `${text}: ${value}`, 'aria-pressed': 'false', onpointerenter: pick, onfocus: pick, onclick: click };
   };
 }
 
+// The month or week opened from a chart, as { key, bucket }, or null. It lives in the browser
+// history, so the phone's back swipe closes it.
+let opened = history.state?.opened ?? null;
+let overviewScroll = 0;
+
+function openPeriod(key, bucket) {
+  const next = { key, bucket };
+  if (opened) history.replaceState({ opened: next }, '');
+  else {
+    overviewScroll = $('#content').scrollTop;
+    history.pushState({ opened: next }, '');
+  }
+  opened = next;
+  show();
+}
+
+function forgetPeriod() {
+  if (opened) history.replaceState(null, '');
+  opened = null;
+  overviewScroll = 0;
+}
+
+window.addEventListener('popstate', (e) => {
+  const next = e.state?.opened ?? null;
+  if (!next && !opened) return;
+  opened = next;
+  if (next) state.view = 'trends';
+  show();
+  if (!next) $('#content').scrollTop = overviewScroll;
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && opened && state.view === 'trends') history.back();
+});
+
+function periodHeader({ key, bucket }) {
+  const icon = (d) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.append(document.createElementNS('http://www.w3.org/2000/svg', 'path'));
+    svg.firstChild.setAttribute('d', d);
+    return svg;
+  };
+  const button = (label, d, onclick, attrs = {}) => h('button', { 'aria-label': label, title: label, onclick, ...attrs }, icon(d));
+  const go = (by) => () => openPeriod(Trends.step(key, bucket, by), bucket);
+  return h('div', { class: 'opened' },
+    button('Back to Trends', 'M19 12H5M11 6l-6 6 6 6', () => history.back()),
+    h('h2', {}, bucketLabel(key, bucket)),
+    button(`The ${bucket} before`, 'M15 6l-6 6 6 6', go(-1), { id: 'before' }),
+    // Not past today.
+    button(`The ${bucket} after`, 'M9 6l6 6-6 6', go(1), { disabled: Trends.startOf(Trends.step(key, bucket, 1)) > new Date() }));
+}
+
+// Bars over time, the highest one lit with its number on top. `fresh` (optional) gives the part
+// of a bar drawn in the accent at its foot; the rest is then a quiet grey.
+function barChart(title, buckets, bucket, { value, words, idle, fresh }, ...below) {
+  const max = Math.max(1, ...buckets.map(value));
+  const best = buckets.findIndex((b) => value(b) === max);
+  const caption = h('p', { class: 'caption' });
+  const bar = marks(caption, idle(max), bucket === 'week');
+  return h('div', { class: 'card' }, h('h2', {}, title), caption,
+    h('div', { class: 'bars lit' }, buckets.map((b, i) => {
+      const n = value(b);
+      const open = Trends.canOpen(bucket) ? () => openPeriod(b.key, bucket) : undefined;
+      const height = (part) => `height:${(part / max) * 100}%`;
+      return h('button', { ...bar(bucketLabel(b.key, bucket), words(b), open), class: i === best ? 'best' : null },
+        // Shifted by its place in the chart, so the number stays inside at both ends.
+        i === best && h('em', { style: `bottom:100%;transform:translateX(-${((i + 0.5) / buckets.length) * 100}%)` }, num(n)),
+        fresh && n > fresh(b) && h('span', { class: 'rest', style: height(n - fresh(b)) }),
+        (!fresh || fresh(b) > 0) && h('span', { style: height(fresh ? fresh(b) : n) }));
+    })),
+    h('div', { class: 'axis' }, h('span', {}, bucketLabel(buckets[0].key, bucket)),
+      h('span', {}, bucketLabel(buckets.at(-1).key, bucket))),
+    ...below);
+}
+
+function clockCard(clock, peak) {
+  const hourText = (hour) => `${String(hour).padStart(2, '0')}:00`;
+  const max = Math.max(...clock.flat());
+  const caption = h('p', { class: 'caption' });
+  const cell = marks(caption, `Busiest hour: ${hourText(peak)}`);
+  const grid = h('div', { class: 'clock' });
+  let ringed = false;
+  for (const dow of [1, 2, 3, 4, 5, 6, 0]) {
+    grid.append(h('div', { class: 'day' }, DAYS[dow]), ...clock[dow].map((n, hour) => {
+      const best = !ringed && n === max;
+      ringed ||= best;
+      return h('button', {
+        ...cell(`${DAYS[dow]} ${hourText(hour)}`, num(n)),
+        class: best ? 'best' : null,
+        // One hue, light to dark; empty hours keep the neutral cell colour.
+        style: n ? `background: color-mix(in oklab, var(--accent) ${Math.round(15 + 85 * (n / max))}%, var(--surface-2))` : null,
+      });
+    }));
+  }
+  grid.append(h('div', {}), ...['00', '06', '12', '18'].map((t) => h('div', { class: 'hour' }, t)));
+  return h('div', { class: 'card' }, h('h2', {}, 'When you listen'), caption, grid);
+}
+
+const profileRows = (rows) => rows.map((row) => h('div', { class: 'trait' },
+  h('div', { class: 'label' }, row.label),
+  h('div', { class: 'value' }, row.value),
+  row.fraction != null && h('div', { class: 'meter' }, h('span', { style: `width:${Math.min(1, row.fraction) * 100}%` })),
+  h('div', { class: 'note' }, row.note)));
+
+// Trends of the chosen period, or of the month or week opened from it, which also lists its
+// top artists, songs and albums and the artists first heard in it.
 function showTrends() {
-  $('#controls').replaceChildren(...periodControls());
-  const r = range();
+  $('#controls').replaceChildren(...(opened ? [periodHeader(opened)] : periodControls()));
+  const r = opened ? Trends.rangeOf(opened.key, opened.bucket) : range();
   if (!r) return $('#content').replaceChildren(h('p', { class: 'hint' }, 'Pick a start and an end date.'));
   const bucket = bucketFor(r.days);
-  load(`/trends?bucket=${bucket}&${query(r)}`, ({ plays, buckets, clock }) => {
+  const unit = opened?.bucket;
+  const topPath = (type, limit, extra = '') => `/top?type=${type}&limit=${limit}&${query(r)}${extra}`;
+  // For a chosen period the same request as Top's, so going between the two costs no database reads.
+  const artistsPath = topPath('artists', opened ? 5 : 100);
+
+  load(`/trends?bucket=${bucket}&${query(r)}`, (data) => {
+    const { plays, buckets, clock, start } = data;
+    // "New" counts from the first play of all, so a period that holds it has nothing to compare with.
+    const holdsStart = r.from <= start;
+    if (opened) $('#before').disabled = holdsStart;
     if (!plays) return $('#content').replaceChildren(h('p', { class: 'hint' }, 'Nothing in this period.'));
 
-    // All time has no fixed length: count from the first bucket to today.
-    const days = r.days || Math.max(1, Math.round((Date.now() - new Date(`${buckets[0].key}-01T00:00`)) / 864e5));
+    // All time has no fixed length: count from the first bucket to today. A month or week that
+    // is still going counts up to today.
+    const until = Math.min(r.to ? r.to * 1000 : Infinity, Date.now());
+    const days = Math.max(1, Math.ceil((until - (r.from ? r.from * 1000 : Trends.startOf(buckets[0].key))) / 864e5 - 0.05)); // a clock change is no extra day
     const byHour = Array.from({ length: 24 }, (_, hour) => clock.reduce((sum, row) => sum + row[hour], 0));
     const peak = byHour.indexOf(Math.max(...byHour));
     const tile = (value, label) => h('div', { class: 'tile' }, h('div', { class: 'value' }, value), h('div', { class: 'label' }, label));
 
-    const unit = { day: 'day', week: 'week', month: 'month' }[bucket];
-    const max = Math.max(...buckets.map((b) => b.plays));
-    const barCaption = h('p', { class: 'caption' });
-    const bar = marks(barCaption, `Most in one ${unit}: ${num(max)}`);
-    const chart = h('div', { class: 'card' },
-      h('h2', {}, `Scrobbles per ${unit}`), barCaption,
-      h('div', { class: 'bars' }, buckets.map((b) => h('button', bar(bucketLabel(b.key, bucket), num(b.plays)),
-        h('span', { style: `height:${(b.plays / max) * 100}%` })))),
-      h('div', { class: 'axis' }, h('span', {}, bucketLabel(buckets[0].key, bucket)),
-        h('span', {}, bucketLabel(buckets.at(-1).key, bucket))));
+    const list = (title, path, empty = 'Nothing here.') => {
+      const el = h('div', { class: 'part' });
+      part(path, el, ({ items }) => (items.length ? [topRows(items.slice(0, 5))] : [h('p', { class: 'wait' }, empty)]));
+      return [h('h2', {}, title), el];
+    };
+    const lists = !opened ? [] : [
+      ...list('Top artists', artistsPath),
+      ...list('Top songs', topPath('tracks', 5)),
+      ...list('Top albums', topPath('albums', 5)),
+      ...(holdsStart ? [h('h2', {}, 'New to you'), h('p', { class: 'wait' }, 'Your history starts here, so everyone is new.')]
+        : list('New to you', topPath('artists', 5, '&new=1'), `No new artists this ${unit}.`)),
+    ];
 
-    const clockMax = Math.max(...clock.flat());
-    const clockCaption = h('p', { class: 'caption' });
-    const cell = marks(clockCaption, `Busiest hour: ${String(peak).padStart(2, '0')}:00`);
-    const grid = h('div', { class: 'clock' });
-    for (const dow of [1, 2, 3, 4, 5, 6, 0]) {
-      grid.append(h('div', { class: 'day' }, DAYS[dow]), ...clock[dow].map((n, hour) => h('button', {
-        ...cell(`${DAYS[dow]} ${String(hour).padStart(2, '0')}:00`, num(n)),
-        // One hue, light to dark; empty hours keep the neutral cell colour.
-        style: n ? `background: color-mix(in oklab, var(--accent) ${Math.round(15 + 85 * (n / clockMax))}%, var(--surface-2))` : null,
-      })));
-    }
-    grid.append(h('div', {}), ...['00', '06', '12', '18'].map((t) => h('div', { class: 'hour' }, t)));
+    // The profile shows at once; the top artists' share joins it when that answer is in.
+    const profile = h('div');
+    const drawProfile = (items) => profile.replaceChildren(...profileRows(Trends.profile(data, items, !holdsStart)));
+    drawProfile(cache.get(artistsPath)?.data.items);
+    if (!isFresh(cache.get(artistsPath))) get(artistsPath).then(({ items }) => drawProfile(items), () => {});
 
+    const swatch = (label, quiet) => h('span', {}, h('i', { class: quiet ? 'rest' : null }), label);
     $('#content').replaceChildren(
-      h('div', { class: 'tiles' }, tile(num(plays), 'Scrobbles'),
-        tile((plays / days).toFixed(1), 'Per day'), tile(`${String(peak).padStart(2, '0')}:00`, 'Peak hour')),
-      chart,
-      h('div', { class: 'card' }, h('h2', {}, 'When you listen'), clockCaption, grid));
+      h('div', { class: 'tiles' }, tile(num(plays), 'Plays'),
+        tile((plays / days).toFixed(1), 'Per day'), tile(`${String(peak).padStart(2, '0')}:00`, 'Peak hour'),
+        tile(num(data.artists), 'Artists'), !holdsStart && tile(num(data.newArtists), 'New artists'), tile(num(data.songs), 'Songs')),
+      barChart(`Plays per ${bucket}`, buckets, bucket, {
+        value: (b) => b.plays,
+        words: (b) => num(b.plays),
+        // One line on a phone, so the bars don't move when a value replaces it.
+        idle: (max) => (Trends.canOpen(bucket) ? `Tap a ${bucket} to open it` : `Most in one ${bucket}: ${num(max)}`),
+      }),
+      ...lists,
+      barChart(`Artists per ${bucket}`, buckets, bucket, {
+        value: (b) => b.artists,
+        fresh: (b) => b.newArtists,
+        words: (b) => `${count(b.artists, 'artist')}, ${num(b.newArtists)} new`,
+        idle: () => 'Different artists you played',
+      },
+      h('div', { class: 'legend' }, swatch('New to you'), swatch('Heard before', true)),
+      holdsStart && h('p', { class: 'note' }, `Your history starts ${new Date(start * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, so everything in its first ${bucket} counts as new.`)),
+      h('div', { class: 'card' }, h('h2', {}, 'Listening profile'), profile),
+      clockCard(clock, peak));
   });
 }
 
@@ -312,7 +483,7 @@ async function showSync() {
 }
 
 for (const tab of document.querySelectorAll('#tabs button')) {
-  tab.addEventListener('click', () => { state.view = tab.dataset.view; save(); show(); });
+  tab.addEventListener('click', () => { forgetPeriod(); state.view = tab.dataset.view; save(); show(); });
 }
 // Reopening the home-screen app refreshes what is on screen.
 document.addEventListener('visibilitychange', () => {

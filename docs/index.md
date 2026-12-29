@@ -4,7 +4,7 @@
 Shows listening stats for one person in three views (phone site, desktop app, and Needle's Stats page):
 - **Recent**: what's playing now (live from Spotify) and the last 100 stored plays.
 - **Top**: artists, tracks or albums for a period (7 days to all time, or a custom range).
-- **Trends**: scrobbles per day, week or month, plus a weekday x hour listening clock.
+- **Trends**: plays per day, week or month, plus a weekday x hour listening clock. The phone site has Needle's newer version (2026-12-29; the desktop app here doesn't): artists over time with the new ones marked, a listening profile, and a month or week that opens on its own with its top artists, songs, albums and "New to you". A month opens on one tap; week bars are too thin for that, so the first tap picks one and "Open" (or a second tap) opens it. The opened period is a browser history entry, so the phone's back swipe closes it. Needle's top genres are missing here: they need a Spotify login, which the site doesn't have.
 - **Recap** (phone site and Needle): one year: totals, top 5 artists, songs and albums, biggest day, longest streak, new discoveries, plays per month. In January it still opens on the year that just ended; chips pick the other years.
 
 ## Why a Worker with its own database
@@ -28,6 +28,7 @@ The Worker copies every play into D1 once and then answers any range from that c
 - `tools/import-spotify-history.js` – gap import from Spotify's data export.
 - `worker/src/time.js` – local-time offset and bucket keys.
 - `worker/schema.sql` – tables `scrobbles`, `meta`, `artist_photos` and `cache`, index `scrobbles_song`.
+- `trends.js` – the site's Trends helpers, ported from Needle's `qml/trends.js` (change both together).
 - `app.js`, `style.css`, `index.html` – phone site.
 - `desktop/qml/*.qml`, `desktop/main.cpp` – desktop app.
 
@@ -82,4 +83,4 @@ Local preview of the site: the `stats-site` entry in `~/.claude/launch.json`.
 - Track and artist names are untrusted text: the site builds DOM nodes (no `innerHTML`), and QML `Text` showing them sets `textFormat: Text.PlainText`.
 
 ## Tests
-`npm test`: `time.test.js`, `sync.test.js`, `spotify.test.js`, `stats.test.js`, `import.test.js`, `reads.test.js`, `recap.test.js` (unit, on a fake Spotify and SQLite) and `worker.test.js` (integration: the real handlers, sign-in, scheduled sync, then every route). The apps have no automated tests.
+`npm test`: `time.test.js`, `sync.test.js`, `spotify.test.js`, `stats.test.js`, `import.test.js`, `reads.test.js`, `recap.test.js` (unit, on a fake Spotify and SQLite) and `worker.test.js` (integration: the real handlers, sign-in, scheduled sync, then every route). `trends.test.js` covers the site's Trends helpers; the apps have no other automated tests.
