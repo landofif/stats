@@ -161,13 +161,14 @@ h2 { font-size: var(--text-strong); font-weight: 600; color: var(--text); margin
 .top .row:first-child .meter { display: none; }
 
 /* Trends */
-.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
-.tile { background: var(--surface); border: 1px solid var(--line); padding: 12px 16px; border-radius: var(--radius); }
+.tiles { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.tile { flex: 1 1 30%; background: var(--surface); border: 1px solid var(--line); padding: 12px 14px; border-radius: var(--radius); }
 .tile:first-child { background: var(--accent-soft); }
 .tile:first-child .value { color: var(--accent); }
 .tile .value { font-size: var(--text-large); font-weight: 700; font-variant-numeric: tabular-nums; }
 .tile .label { color: var(--muted); font-size: var(--text-small); }
 .caption { margin: 0 0 10px; font-size: var(--text-strong); min-height: 1.4em; }
+.caption:has(.open) { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block: -3px 7px; }
 .caption b { font-variant-numeric: tabular-nums; }
 .bars { display: flex; align-items: stretch; gap: 3px; height: 150px; border-bottom: 2px solid var(--surface-2); padding-bottom: 2px; }
 .bars button { flex: 1; min-width: 0; display: flex; align-items: flex-end; }
@@ -175,13 +176,47 @@ h2 { font-size: var(--text-strong); font-weight: 600; color: var(--text); margin
 .bars span { width: 100%; min-height: 2px; background: var(--accent); opacity: 0.8; border-radius: 2px 2px 0 0; transition: opacity var(--motion), background var(--motion); }
 .bars button:hover span, .bars button:focus-visible span, .bars button[aria-pressed="true"] span { opacity: 1; background: var(--accent-hover); }
 .bars button:focus-visible { outline: none; }
+.bars em { position: absolute; left: 50%; font-style: normal; font-size: var(--text-small); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Trends: the highest bar is lit, the others are dimmed; its number stands above it. */
+.lit { margin-top: 30px; }
+.lit button { position: relative; flex-direction: column; justify-content: flex-end; gap: 2px; }
+.lit span { flex: none; opacity: 0.45; border-radius: 2px; }
+.lit .best span { opacity: 1; }
+.lit .rest, .legend .rest { background: var(--faint); }
+.lit button:hover .rest, .lit button:focus-visible .rest, .lit button[aria-pressed="true"] .rest { background: var(--muted); }
+.legend { display: flex; gap: 16px; margin-top: 10px; color: var(--muted); font-size: var(--text-small); }
+.legend span { display: flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 2px; background: var(--accent); }
+.note { margin: 8px 0 0; color: var(--muted); font-size: var(--text-tiny); }
+.open { height: 28px; padding: 0 12px; background: var(--accent); color: var(--accent-ink); border-radius: var(--radius-small); font-size: var(--text-small); font-weight: 600; }
+.open:hover { background: var(--accent-hover); }
 .axis { display: flex; justify-content: space-between; color: var(--muted); font-size: var(--text-small); margin-top: 6px; }
 .clock { display: grid; grid-template-columns: 32px repeat(24, 1fr); gap: 3px; align-items: center; }
 .clock .day, .clock .hour { color: var(--muted); font-size: var(--text-tiny); }
 .clock .hour { grid-column: span 6; }
 .clock button { aspect-ratio: 1; background: var(--surface-2); border-radius: 3px; }
 .clock button:active { transform: none; }
-.clock button:hover, .clock button:focus-visible, .clock button[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: -1px; }
+.clock .best, .clock button:hover, .clock button:focus-visible, .clock button[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: -1px; }
+
+/* The opened month or week: back, its name, the one before and after. */
+.opened { display: flex; align-items: center; gap: 6px; padding-bottom: 12px; }
+.opened h2 { flex: 1; min-width: 0; margin: 0 6px; font-size: var(--text-lead); }
+.opened button { flex: none; width: 40px; height: 40px; display: grid; place-items: center; background: var(--surface); border-radius: var(--radius-small); }
+.opened button:hover { background: var(--surface-2); }
+.opened button:disabled { opacity: 0.4; cursor: default; }
+.opened svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.part { margin-bottom: 12px; }
+.wait { margin: 0 8px 12px; color: var(--muted); font-size: var(--text-small); }
+.wait.error { color: var(--danger); }
+.part .retry { margin: 0 8px 12px; }
+.part + .card, .wait + .card { margin-top: 18px; }
+
+.trait { display: grid; grid-template-columns: 110px 1fr 90px; align-items: center; padding: 7px 0; }
+.trait .label { color: var(--muted); font-size: var(--text-small); }
+.trait .value { font-size: var(--text-strong); font-weight: 600; }
+.trait .meter { height: 6px; margin: 0; border-radius: 3px; }
+.trait .meter span { background: var(--accent); border-radius: 3px; }
+.trait .note { grid-column: 2 / -1; margin: 2px 0 0; }
 
 /* Recap: the year as the accent card, then lists and two facts. */
 .year { background: var(--accent); color: var(--accent-ink); padding: 20px; }
