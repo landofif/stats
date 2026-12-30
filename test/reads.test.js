@@ -52,6 +52,18 @@ test('a short period never reads the whole history', async () => {
   assert.ok(db.plans.some((p) => /scrobbles_song/.test(p)));
 });
 
+test('new artists are looked up once each, not once per play', async () => {
+  const db = fakeD1();
+  await insert(db, Array.from({ length: 1000 }, (_, i) => scrobble(NOW - 5 * DAY + i, `Artist ${i % 4}`, `Song ${i % 20}`)), TZ);
+  // Counts the index entries the "played before?" check looks at.
+  let read = 0;
+  db.raw.function('seen', (ts) => { read += 1; return ts; });
+  const counting = { prepare: (sql) => db.prepare(sql.replace('s.ts < ?', 'seen(s.ts) < ?')) };
+  const items = await top(counting, { type: 'artists', from: NOW - 30 * DAY, to: NOW, limit: 9, onlyNew: true });
+  assert.equal(items.length, 4);
+  assert.ok(read > 0 && read <= 1000, `${read} rows for 1000 plays`);
+});
+
 test('an all-time answer is reused, a short one is always fresh', async () => {
   const env = { DB: fakeD1(), TZ_NAME: TZ };
   await insert(env.DB, PLAYS, TZ);

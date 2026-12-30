@@ -9,9 +9,11 @@ const TOP = {
 };
 export const TOP_TYPES = Object.keys(TOP);
 
-// True when `alias` (a row with these columns) has no play before the bound `ts`. One index
-// lookup per row. INDEXED BY makes a missing index an error: without it, every row would read
-// the whole table, and D1's free plan stops all reads for the day after 5 million rows.
+// True when `alias` (a row with these columns) has no play before the bound `ts`. For an artist
+// this can read every play of theirs, so only ask once per artist or song, never once per play:
+// that read 18 million rows for one year (2026-12-29). INDEXED BY makes a missing
+// index an error: without it, every lookup would read the whole table, and D1's free plan stops
+// all reads for the day after 5 million rows.
 const notHeardBefore = (cols, alias) => `NOT EXISTS (
   SELECT 1 FROM scrobbles s INDEXED BY scrobbles_song
   WHERE ${cols.split(', ').map((c) => `s.${c} = ${alias}.${c}`).join(' AND ')} AND s.ts < ?)`;
@@ -24,14 +26,14 @@ export async function top(db, { type, from, to, limit, onlyNew = false }) {
   const { cols, where } = TOP[type];
   // Albums aren't in the index, so they compare against one list of everything before `from`.
   const fresh = !onlyNew ? '' : type === 'albums'
-    ? `AND (${cols}) NOT IN (SELECT ${cols} FROM scrobbles WHERE ts < ?)`
-    : `AND ${notHeardBefore(cols, 'p')}`;
+    ? `HAVING (${cols}) NOT IN (SELECT ${cols} FROM scrobbles WHERE ts < ?)`
+    : `HAVING ${notHeardBefore(cols, 'played')}`;
   const { results } = await db.prepare(
     `SELECT ${cols}, SUM(n) AS plays,
             COALESCE(SUBSTR(MAX(CASE WHEN image != '' THEN printf('%08d', n) || image END), 9), '') AS image
-     FROM (SELECT ${cols}, image, COUNT(*) AS n, MAX(ts) AS last FROM scrobbles p
-           WHERE ts >= ? AND ts < ? ${where} ${fresh} GROUP BY ${cols}, image)
-     GROUP BY ${cols} ORDER BY plays DESC, MAX(last) DESC LIMIT ?`,
+     FROM (SELECT ${cols}, image, COUNT(*) AS n, MAX(ts) AS last FROM scrobbles
+           WHERE ts >= ? AND ts < ? ${where} GROUP BY ${cols}, image) played
+     GROUP BY ${cols} ${fresh} ORDER BY plays DESC, MAX(last) DESC LIMIT ?`,
   ).bind(from, to, ...(onlyNew ? [from] : []), limit).all();
   return results;
 }

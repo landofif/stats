@@ -138,6 +138,18 @@ function showRecent() {
   }, true);
 }
 
+// A ranked list; number one is the hero.
+function topRows(items) {
+  return h('div', { class: 'rows top' }, items.map((item, i) => h('div', { class: 'row' },
+    h('div', { class: 'rank' }, String(i + 1)),
+    art(item.image),
+    h('div', { class: 'text' },
+      h('div', { class: 'name' }, item.track ?? item.album ?? item.artist),
+      (item.track ?? item.album) != null && h('div', { class: 'sub' }, item.artist),
+      h('div', { class: 'meter' }, h('span', { style: `width:${(item.plays / items[0].plays) * 100}%` }))),
+    h('div', { class: 'side' }, num(item.plays)))));
+}
+
 function showTop() {
   $('#controls').replaceChildren(
     h('div', { class: 'segments' }, pressable(TYPES, state.type, (id) => { state.type = id; })),
@@ -146,15 +158,7 @@ function showTop() {
   if (!r) return $('#content').replaceChildren(h('p', { class: 'hint' }, 'Pick a start and an end date.'));
   load(`/top?type=${state.type}&limit=100&${query(r)}`, ({ items }) => {
     if (!items.length) return $('#content').replaceChildren(h('p', { class: 'hint' }, 'Nothing in this period.'));
-    const max = items[0].plays;
-    $('#content').replaceChildren(h('div', { class: 'rows top' }, items.map((item, i) => h('div', { class: 'row' },
-      h('div', { class: 'rank' }, String(i + 1)),
-      art(item.image),
-      h('div', { class: 'text' },
-        h('div', { class: 'name' }, item.track ?? item.album ?? item.artist),
-        state.type !== 'artists' && h('div', { class: 'sub' }, item.artist),
-        h('div', { class: 'meter' }, h('span', { style: `width:${(item.plays / max) * 100}%` }))),
-      h('div', { class: 'side' }, num(item.plays))))));
+    $('#content').replaceChildren(topRows(items));
   });
 }
 
@@ -226,8 +230,66 @@ function showTrends() {
   });
 }
 
+// The year to look back on: in January that is still the one that just ended.
+function recapYear(now = new Date()) {
+  return now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+}
+
+const count = (n, one) => `${num(n)} ${one}${n === 1 ? '' : 's'}`;
+const localDay = (date) => new Date(`${date}T00:00`);
+const shortDay = (date) => localDay(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+
+function showRecap() {
+  const year = state.year ?? recapYear();
+  $('#controls').replaceChildren();
+  load(`/recap?year=${year}`, (r) => {
+    // One chip per year with plays, newest first.
+    const first = r.start ? new Date(r.start * 1000).getFullYear() : year;
+    const years = Array.from({ length: Math.max(1, new Date().getFullYear() - first + 1) }, (_, i) => first + i).reverse();
+    $('#controls').replaceChildren(...(years.length > 1 ? [h('div', { class: 'chips' },
+      pressable(years.map((y) => [y, String(y)]), year, (y) => { state.year = y === recapYear() ? undefined : y; }))] : []));
+    if (!r.plays) return $('#content').replaceChildren(h('p', { class: 'hint' }, `Nothing played in ${year}.`));
+
+    const running = r.to * 1000 > Date.now();
+    const { biggestDay: big, streak } = r;
+    const going = running && Date.now() - localDay(streak.to) < 2 * 864e5;
+    const fact = (title, value, ...note) => h('div', { class: 'card fact' }, h('h2', {}, title),
+      h('div', { class: 'value' }, value), h('div', { class: 'sub' }, ...note));
+
+    const max = Math.max(...r.months.map((m) => m.plays));
+    const best = r.months.find((m) => m.plays === max);
+    const caption = h('p', { class: 'caption' });
+    const bar = marks(caption, `Most in ${localDay(`${best.key}-01`).toLocaleDateString('en-GB', { month: 'long' })}: ${num(max)}`);
+
+    $('#content').replaceChildren(...[
+      h('div', { class: 'card year' },
+        h('div', { class: 'label' }, running ? `Your ${year} so far` : `Your ${year}`),
+        h('div', { class: 'value' }, count(r.plays, 'play')),
+        h('div', { class: 'sub' }, `${count(r.artists, 'artist')} and ${count(r.songs, 'song')} on ${count(r.daysPlayed, 'day')}`)),
+      h('h2', {}, 'Top artists'), topRows(r.topArtists),
+      h('h2', {}, 'Top songs'), topRows(r.topSongs),
+      r.topAlbums.length > 0 && h('h2', {}, 'Top albums'), r.topAlbums.length > 0 && topRows(r.topAlbums),
+      h('div', { class: 'facts' },
+        fact('Biggest day', shortDay(big.date), `${count(big.plays, 'play')}, most of all `, h('b', {}, big.song.track),
+          ` by ${big.song.artist} (${num(big.song.plays)})`),
+        fact('Longest streak', count(streak.days, 'day'),
+          going ? `Music every day since ${shortDay(streak.from)}, still going`
+            : streak.days === 1 ? shortDay(streak.from) : `Music every day from ${shortDay(streak.from)} to ${shortDay(streak.to)}`)),
+      ...(r.newArtists.length ? [
+        h('h2', {}, 'New discoveries'),
+        h('p', { class: 'found' }, `${count(r.newArtistCount, 'artist')} and ${count(r.newSongCount, 'song')} you had not played before ${year}`),
+        topRows(r.newArtists)] : []),
+      h('div', { class: 'card months' }, h('h2', {}, 'Plays per month'), caption,
+        h('div', { class: 'bars' }, r.months.map((m) => h('button', bar(bucketLabel(m.key, 'month'), num(m.plays)),
+          h('span', { style: `height:${(m.plays / max) * 100}%` })))),
+        h('div', { class: 'axis' }, h('span', {}, bucketLabel(r.months[0].key, 'month')),
+          h('span', {}, bucketLabel(r.months.at(-1).key, 'month')))),
+    ].filter(Boolean));
+  });
+}
+
 // ---- shell ----
-const VIEWS = { recent: showRecent, top: showTop, trends: showTrends };
+const VIEWS = { recent: showRecent, top: showTop, trends: showTrends, recap: showRecap };
 
 function show() {
   if (!VIEWS[state.view]) state.view = 'recent';

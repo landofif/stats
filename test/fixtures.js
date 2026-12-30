@@ -13,7 +13,7 @@ export function fakeD1() {
     first: async () => db.prepare(sql).get(...args) ?? null,
     run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
   });
-  return { prepare: (sql) => stmt(sql) };
+  return { prepare: (sql) => stmt(sql), raw: db };
 }
 
 export const IMG = 'https://img.example/large.jpg';

@@ -5,6 +5,7 @@ Shows listening stats for one person in three views (phone site, desktop app, an
 - **Recent**: what's playing now (live from Spotify) and the last 100 stored plays.
 - **Top**: artists, tracks or albums for a period (7 days to all time, or a custom range).
 - **Trends**: scrobbles per day, week or month, plus a weekday x hour listening clock.
+- **Recap** (phone site and Needle): one year: totals, top 5 artists, songs and albums, biggest day, longest streak, new discoveries, plays per month. In January it still opens on the year that just ended; chips pick the other years.
 
 ## Why a Worker with its own database
 The Worker copies every play into D1 once and then answers any range from that copy, and it keeps the Spotify login out of this public repo. Reading the stats needs no login.
@@ -21,6 +22,7 @@ The Worker copies every play into D1 once and then answers any range from that c
 - `worker/src/index.js` – routes, CORS, the scheduled sync.
 - `worker/src/sync.js` – the sync (see below).
 - `worker/src/stats.js` – SQL for top lists and trends.
+- `worker/src/recap.js` – the year recap: local year bounds, streaks, albums for plays without one.
 - `worker/src/cache.js` – stored answers for long periods, and the index/table an older database lacks.
 - `worker/src/spotify.js` – Spotify sign-in (PKCE), token refresh, recently played, now playing.
 - `tools/import-spotify-history.js` – gap import from Spotify's data export.
@@ -44,9 +46,10 @@ All `GET`, JSON, public. `from`/`to` are unix seconds (`from` inclusive, `to` ex
 | `/spotify/login`, `/spotify/callback` | Spotify sign-in for the Worker (PKCE). The first account is pinned (`meta.spotify_user`); a different one is refused |
 | `/top?type=artists\|tracks\|albums&from=&to=&limit=50[&new=1]` | `{items:[{artist, track?, album?, plays, image}]}`; `new=1` keeps only what was first played in the period |
 | `/trends?bucket=day\|week\|month&from=&to=` | `{plays, artists, songs, newArtists, newSongs, start, buckets:[{key, plays, artists, songs, newArtists, newSongs}], clock}`; `clock[weekday][hour]`, weekday 0 = Sunday; `artists`/`songs` count different ones, `new…` those first played there (counted from `start`, the first play of all); a song is artist + title |
+| `/recap?year=2026` | `{year, from, to, start, plays, artists, songs, daysPlayed, newArtistCount, newSongCount, biggestDay:{date, plays, song}, streak:{days, from, to}, months:[{key, plays}], topArtists, topSongs, topAlbums, newArtists}`; the year and its days are local (`TZ_NAME`). Only up to `plays` when nothing was played. The `new…` counts are `null` and the list empty for the year the history starts in. Kept for 6 hours, since it reads the year about a dozen times. Plays without an album (the 1 to 7 December 2026 import) count for the album the same song was last stored with; `/top` leaves them out, so its album counts can be a little lower |
 | `/counts` | `{songs:[[artist, track, plays]], since:[…]}`: every song's play count. `songs` is counted once a day (it reads the whole history), `since` holds the plays after that; add the two up. Needle's song lists use it |
 
-`/top`, `/trends` and `/counts` are cacheable for 60 s.
+`/top`, `/trends`, `/recap` and `/counts` are cacheable for 60 s.
 
 ## How the sync works
 The cron (`*/2 * * * *`) calls `sync()`: one recently-played request, and only plays newer than the newest stored row go in. Older rows came from Last.fm with start times, and Spotify logs a play about when it ends, so the same play would get a different timestamp.
@@ -71,7 +74,7 @@ Local preview of the site: the `stats-site` entry in `~/.claude/launch.json`.
 ## Gotchas
 - SQLite needs `WHERE true` in `INSERT … SELECT … ON CONFLICT` (see `setMeta`), or it reads ON CONFLICT as a join clause.
 - Cloudflare free plan limits shape the sync: 10 ms CPU and 50 D1 queries per run (hence one JSON-parameter insert per run), and 100,000 D1 row writes per day. A history larger than that pauses when the limit is hit and continues the next day; nothing is lost.
-- D1's free plan also stops every read after 5 million rows in a UTC day; the site, the widget and Needle then show `D1_ERROR … daily row read limit` until midnight UTC, and the sync stops too (more than 50 songs meanwhile are lost; fill the gap from an export). It happened on 2026-12-23: the importer's duplicate check read the whole table for each of 269 plays (about 6 million rows), on top of heavy Trends use. To keep reads down: never scan `scrobbles` per row; "first heard" goes through the index `scrobbles_song` (with `INDEXED BY`, so a missing index is an error and not a scan); answers for periods over 60 days are kept in the table `cache` for 30 minutes (`worker/src/cache.js`), so those can lag that long. The cron creates both on an older database. To see what reads most: `wrangler d1 insights lastfm-stats --sort-by=reads --sort-type=sum --timePeriod=1d --config worker/wrangler.jsonc`.
+- D1's free plan also stops every read after 5 million rows in a UTC day; the site, the widget and Needle then show `D1_ERROR … daily row read limit` until midnight UTC, and the sync stops too (more than 50 songs meanwhile are lost; fill the gap from an export). It happened on 2026-12-23: the importer's duplicate check read the whole table for each of 269 plays (about 6 million rows), on top of heavy Trends use. It happened again on 2026-12-29: the "new artists" list asked "played before?" once per play, and each answer can read all plays of that artist, so a year cost 18 million rows. To keep reads down: never scan `scrobbles` per row; group first, then ask once per artist or song; "first heard" goes through the index `scrobbles_song` (with `INDEXED BY`, so a missing index is an error and not a scan); answers for periods over 60 days are kept in the table `cache` for 30 minutes (`worker/src/cache.js`), so those can lag that long. The cron creates both on an older database. To see what reads most: `wrangler d1 insights lastfm-stats --sort-by=reads --sort-type=sum --timePeriod=1d --config worker/wrangler.jsonc`.
 - Changing `TZ_NAME` does not rewrite `lt` for rows already stored.
 - Spotify's recently-played only lists plays of 30 s or more, and only the last 50.
 - Old Last.fm rows and new Spotify rows of the same album can carry different cover URLs; top lists pick the most played one.
@@ -79,4 +82,4 @@ Local preview of the site: the `stats-site` entry in `~/.claude/launch.json`.
 - Track and artist names are untrusted text: the site builds DOM nodes (no `innerHTML`), and QML `Text` showing them sets `textFormat: Text.PlainText`.
 
 ## Tests
-`npm test`: `time.test.js`, `sync.test.js`, `spotify.test.js`, `stats.test.js`, `import.test.js`, `reads.test.js` (unit, on a fake Spotify and SQLite) and `worker.test.js` (integration: the real handlers, sign-in, scheduled sync, then every route). The apps have no automated tests.
+`npm test`: `time.test.js`, `sync.test.js`, `spotify.test.js`, `stats.test.js`, `import.test.js`, `reads.test.js`, `recap.test.js` (unit, on a fake Spotify and SQLite) and `worker.test.js` (integration: the real handlers, sign-in, scheduled sync, then every route). The apps have no automated tests.
